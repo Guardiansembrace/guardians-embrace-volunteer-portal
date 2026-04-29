@@ -107,7 +107,7 @@ export default function NewSubmissionPage() {
     const navigate = useNavigate();
     const { id: submissionId } = useParams<{ id: string }>();
     const [searchParams] = useSearchParams();
-    const { user, isAuthenticated, isLoading: authLoading, refreshUser } = useAuth();
+    const { user, isAuthenticated, isLoading: authLoading, refreshUser, canManageOperations } = useAuth();
     const requestedWeekId = searchParams.get('week')?.trim() || undefined;
 
     const [weekInfo, setWeekInfo] = useState<WeekInfo | null>(null);
@@ -305,18 +305,20 @@ export default function NewSubmissionPage() {
 
         api.getProjects()
             .then((allProjects) => {
-                const contributorProjects = allProjects.filter((project) => (
-                    project.lead?.id === user.id
-                    || project.members.some((member) => member.id === user.id)
-                ));
-                setProjects(contributorProjects);
+                const availableProjects = canManageOperations
+                    ? allProjects
+                    : allProjects.filter((project) => (
+                        project.lead?.id === user.id
+                        || project.members.some((member) => member.id === user.id)
+                    ));
+                setProjects(availableProjects);
 
-                if (!submissionId && contributorProjects.length === 1) {
-                    setSelectedProjectId(contributorProjects[0].id);
+                if (!submissionId && availableProjects.length === 1) {
+                    setSelectedProjectId(availableProjects[0].id);
                 }
             })
             .catch(console.error);
-    }, [isAuthenticated, submissionId, user]);
+    }, [isAuthenticated, submissionId, user, canManageOperations]);
 
     // Load the active submission context for either a selected week or an existing submission.
     useEffect(() => {
