@@ -125,7 +125,7 @@ export default function AdminAuditPage() {
         <div className="page-wrapper" style={{ background: 'var(--color-bg-primary)', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
             <Navbar />
             <main id="main-content" className="main-content" style={{ flex: 1 }}>
-                <div className="container" style={{ padding: '2.5rem 1rem', maxWidth: '1200px', margin: '0 auto' }}>
+                <div className="container">
                     <div style={{ marginBottom: '2.5rem' }}>
                         <button
                             onClick={() => navigate('/admin')}

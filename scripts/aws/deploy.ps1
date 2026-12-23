@@ -62,6 +62,11 @@ for ($attempt = 1; $attempt -le $HealthCheckRetries; $attempt++) {
     }
 }
 
+# Handled AWS CLI calls (e.g. an already-existing Lambda permission) leave a
+# non-zero $LASTEXITCODE behind. Reaching this point means every step plus the
+# health check succeeded, so clear it for a clean process exit code.
+$global:LASTEXITCODE = 0
+
 [pscustomobject]@{
     Environment = $EnvironmentName
     Region      = $Region
@@ -71,3 +76,5 @@ for ($attempt = 1; $attempt -le $HealthCheckRetries; $attempt++) {
     Health      = $health
     OutputsPath = $backend.OutputsPath
 }
+
+exit 0

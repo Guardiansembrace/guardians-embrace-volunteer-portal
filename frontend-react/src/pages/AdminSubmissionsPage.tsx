@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { format, parseISO } from 'date-fns';
+import { format } from 'date-fns';
 import {
     AlertCircle,
     CheckCircle,
@@ -18,6 +18,7 @@ import { api } from '../lib/api';
 import { openPortalAwareLink } from '../lib/fileLinks';
 import type { Submission, SubmissionSummary } from '../lib/api';
 import { useAuth } from '../lib/useAuth';
+import { parseServerTime } from '../lib/serverTime';
 
 type QueueView = 'needs-review' | 'blockers' | 'drafts' | 'reviewed' | 'all';
 
@@ -228,7 +229,7 @@ export default function AdminSubmissionsPage() {
         <div className="page-wrapper" style={{ background: 'var(--color-bg-primary)', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
             <Navbar />
             <main id="main-content" className="main-content" style={{ flex: 1 }}>
-                <div className="container" style={{ padding: '2.5rem 1rem', maxWidth: '1200px', margin: '0 auto' }}>
+                <div className="container">
                     <div style={{ marginBottom: '2.5rem' }}>
                         <button 
                             onClick={() => navigate('/admin')} 
@@ -431,7 +432,7 @@ export default function AdminSubmissionsPage() {
                                                     )}
                                                 </td>
                                                 <td style={{ padding: '1rem', fontSize: '0.9rem', color: '#64748b' }}>
-                                                    {submission.submitted_at ? format(parseISO(submission.submitted_at), 'MMM d, yyyy') : '—'}
+                                                    {submission.submitted_at ? format(parseServerTime(submission.submitted_at), 'MMM d, yyyy') : '—'}
                                                 </td>
                                                 <td style={{ padding: '0.75rem 1.5rem', textAlign: 'right' }}>
                                                     <Button

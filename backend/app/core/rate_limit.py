@@ -41,6 +41,14 @@ RATE_LIMIT_RULES: dict[str, RateLimitRule] = {
     "project_member_writes": RateLimitRule(max_requests=30, window_seconds=60),
     "project_work_writes": RateLimitRule(max_requests=90, window_seconds=60),
     "project_join_request_writes": RateLimitRule(max_requests=20, window_seconds=300),
+    "drawdown_writes": RateLimitRule(max_requests=10, window_seconds=300),
+    "trust_writes": RateLimitRule(max_requests=40, window_seconds=300),
+    # Unauthenticated second-opinion links: tight enough to make guessing
+    # tokens pointless, loose enough for a reviewer reloading the page.
+    "second_opinion_public": RateLimitRule(max_requests=30, window_seconds=300),
+    "time_entry_writes": RateLimitRule(max_requests=60, window_seconds=60),
+    "timesheet_writes": RateLimitRule(max_requests=20, window_seconds=300),
+    "timesheet_verify_public": RateLimitRule(max_requests=30, window_seconds=300),
     "settings_writes": RateLimitRule(max_requests=10, window_seconds=300),
     "user_profile_writes": RateLimitRule(max_requests=20, window_seconds=300),
     "user_admin_writes": RateLimitRule(max_requests=20, window_seconds=300),

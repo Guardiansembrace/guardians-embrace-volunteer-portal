@@ -71,7 +71,17 @@ $env:VITE_MONITORING_ENABLED = if ($frontendEnv.ContainsKey('VITE_MONITORING_ENA
 $env:VITE_APP_VERSION = $gitSha
 Push-Location (Join-Path $repoRoot 'frontend-react')
 try {
-    & cmd /c npm.cmd run build | Out-Host
+    # npm/vite/browserslist emit non-fatal notices to stderr. Merge them into
+    # stdout inside cmd and gate on the real exit code so a warning under
+    # $ErrorActionPreference = 'Stop' does not abort the deploy.
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & cmd /c 'npm.cmd run build 2>&1' | Out-Host
+    $buildExitCode = $LASTEXITCODE
+    $ErrorActionPreference = $previousErrorActionPreference
+    if ($buildExitCode -ne 0) {
+        throw "Frontend build failed with exit code $buildExitCode"
+    }
 } finally {
     Pop-Location
 }

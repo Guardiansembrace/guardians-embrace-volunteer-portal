@@ -306,6 +306,7 @@ class TestCreateNotification:
 
         class FakeNotification:
             def __init__(self, **kwargs):
+                self.id = None
                 self.read = False  # default; create_notification doesn't pass it
                 for k, v in kwargs.items():
                     setattr(self, k, v)
@@ -337,7 +338,9 @@ class TestNotifySubmissionReviewed:
     async def test_creates_notification_and_sends_email(self, monkeypatch):
         monkeypatch.setattr(notifications_core, "is_email_configured", lambda: True)
         email_calls = []
-        monkeypatch.setattr(notifications_core, "_fire_email", lambda *a: email_calls.append(a))
+        async def fake_email(*a):
+            email_calls.append(a)
+        monkeypatch.setattr(notifications_core, "_send_email_inline", fake_email)
 
         created = {}
         async def fake_create(**kwargs):
@@ -366,7 +369,9 @@ class TestNotifySubmissionReviewed:
     async def test_skips_email_when_pref_off(self, monkeypatch):
         monkeypatch.setattr(notifications_core, "is_email_configured", lambda: True)
         email_calls = []
-        monkeypatch.setattr(notifications_core, "_fire_email", lambda *a: email_calls.append(a))
+        async def fake_email(*a):
+            email_calls.append(a)
+        monkeypatch.setattr(notifications_core, "_send_email_inline", fake_email)
         monkeypatch.setattr(notifications_core, "create_notification", AsyncMock(return_value=SimpleNamespace()))
 
         await notifications_core.notify_submission_reviewed(
@@ -385,7 +390,9 @@ class TestNotifySubmissionReviewed:
     async def test_skips_email_when_smtp_not_configured(self, monkeypatch):
         monkeypatch.setattr(notifications_core, "is_email_configured", lambda: False)
         email_calls = []
-        monkeypatch.setattr(notifications_core, "_fire_email", lambda *a: email_calls.append(a))
+        async def fake_email(*a):
+            email_calls.append(a)
+        monkeypatch.setattr(notifications_core, "_send_email_inline", fake_email)
         monkeypatch.setattr(notifications_core, "create_notification", AsyncMock(return_value=SimpleNamespace()))
 
         await notifications_core.notify_submission_reviewed(
@@ -409,7 +416,7 @@ class TestNotifyAdminComment:
     @pytest.mark.asyncio
     async def test_truncates_long_comment_body(self, monkeypatch):
         monkeypatch.setattr(notifications_core, "is_email_configured", lambda: False)
-        monkeypatch.setattr(notifications_core, "_fire_email", lambda *a: None)
+        monkeypatch.setattr(notifications_core, "_send_email_inline", AsyncMock())
         created = {}
 
         async def fake_create(**kwargs):
@@ -442,7 +449,9 @@ class TestNotifyMemberAddedRemoved:
     async def test_member_added_fires_email(self, monkeypatch):
         monkeypatch.setattr(notifications_core, "is_email_configured", lambda: True)
         email_calls = []
-        monkeypatch.setattr(notifications_core, "_fire_email", lambda *a: email_calls.append(a))
+        async def fake_email(*a):
+            email_calls.append(a)
+        monkeypatch.setattr(notifications_core, "_send_email_inline", fake_email)
         monkeypatch.setattr(notifications_core, "create_notification", AsyncMock(return_value=SimpleNamespace()))
 
         await notifications_core.notify_member_added(
@@ -461,7 +470,7 @@ class TestNotifyMemberAddedRemoved:
     @pytest.mark.asyncio
     async def test_member_removed_creates_notification(self, monkeypatch):
         monkeypatch.setattr(notifications_core, "is_email_configured", lambda: False)
-        monkeypatch.setattr(notifications_core, "_fire_email", lambda *a: None)
+        monkeypatch.setattr(notifications_core, "_send_email_inline", AsyncMock())
         created = {}
 
         async def fake_create(**kwargs):
@@ -491,7 +500,9 @@ class TestNotifyWorkItemAssigned:
     async def test_fires_email_with_work_item_title(self, monkeypatch):
         monkeypatch.setattr(notifications_core, "is_email_configured", lambda: True)
         email_calls = []
-        monkeypatch.setattr(notifications_core, "_fire_email", lambda *a: email_calls.append(a))
+        async def fake_email(*a):
+            email_calls.append(a)
+        monkeypatch.setattr(notifications_core, "_send_email_inline", fake_email)
         monkeypatch.setattr(notifications_core, "create_notification", AsyncMock(return_value=SimpleNamespace()))
         monkeypatch.setattr(
             notifications_core,
@@ -522,7 +533,7 @@ class TestNotifyRoleChanged:
     @pytest.mark.asyncio
     async def test_includes_role_labels_in_notification(self, monkeypatch):
         monkeypatch.setattr(notifications_core, "is_email_configured", lambda: False)
-        monkeypatch.setattr(notifications_core, "_fire_email", lambda *a: None)
+        monkeypatch.setattr(notifications_core, "_send_email_inline", AsyncMock())
         created = {}
 
         async def fake_create(**kwargs):
@@ -552,7 +563,7 @@ class TestNotifyAccountStatusChanged:
     @pytest.mark.asyncio
     async def test_deactivated_notification_has_no_link(self, monkeypatch):
         monkeypatch.setattr(notifications_core, "is_email_configured", lambda: False)
-        monkeypatch.setattr(notifications_core, "_fire_email", lambda *a: None)
+        monkeypatch.setattr(notifications_core, "_send_email_inline", AsyncMock())
         created = {}
 
         async def fake_create(**kwargs):
@@ -575,7 +586,7 @@ class TestNotifyAccountStatusChanged:
     @pytest.mark.asyncio
     async def test_reactivated_notification_links_to_dashboard(self, monkeypatch):
         monkeypatch.setattr(notifications_core, "is_email_configured", lambda: False)
-        monkeypatch.setattr(notifications_core, "_fire_email", lambda *a: None)
+        monkeypatch.setattr(notifications_core, "_send_email_inline", AsyncMock())
         created = {}
 
         async def fake_create(**kwargs):
@@ -640,15 +651,14 @@ class TestReviewSubmissionTrigger:
         monkeypatch.setattr(submissions_api, "User", SimpleNamespace(get=AsyncMock(return_value=volunteer)), raising=False)
 
         notify_mock = AsyncMock()
-        with patch("app.core.notifications.notify_submission_reviewed", notify_mock), \
-             patch("asyncio.create_task") as task_mock:
+        with patch("app.core.notifications.notify_submission_reviewed", notify_mock):
             response = api_client.post(
                 f"/api/v1/submissions/{VALID_SUB_OID}/review",
                 json={"admin_notes": "Looks good"},
             )
 
         assert response.status_code == 200
-        task_mock.assert_called_once()
+        notify_mock.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
@@ -690,15 +700,15 @@ class TestAdminCommentTrigger:
         # Replace Comment constructor so no Beanie init is required
         monkeypatch.setattr(comments_api, "Comment", lambda **kwargs: comment, raising=False)
 
-        with patch("app.core.notifications.notify_admin_comment", AsyncMock()), \
-             patch("asyncio.create_task") as task_mock:
+        notify_mock = AsyncMock()
+        with patch("app.core.notifications.notify_admin_comment", notify_mock):
             response = api_client.post(
                 f"/api/v1/comments/submission/{VALID_SUB_OID}",
                 json={"content": "Please clarify hours."},
             )
 
         assert response.status_code == 200
-        task_mock.assert_called_once()
+        notify_mock.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
@@ -748,15 +758,15 @@ class TestJoinRequestReviewedTrigger:
         monkeypatch.setattr(project_join_requests_api, "User", SimpleNamespace(get=AsyncMock(return_value=requester)), raising=False)
         monkeypatch.setattr(project_join_requests_api, "utc_now", lambda: datetime(2026, 4, 28), raising=False)
 
-        with patch("app.core.notifications.notify_join_request_reviewed", AsyncMock()), \
-             patch("asyncio.create_task") as task_mock:
+        notify_mock = AsyncMock()
+        with patch("app.core.notifications.notify_join_request_reviewed", notify_mock):
             response = api_client.patch(
                 "/api/v1/projects/proj-001/join-requests/jr-001",
                 json={"status": "approved"},
             )
 
         assert response.status_code == 200
-        task_mock.assert_called()
+        notify_mock.assert_awaited()
 
 
 # ---------------------------------------------------------------------------
@@ -806,29 +816,29 @@ class TestUserUpdateTrigger:
         target = make_user(uid=VALID_USER_OID, role=UserRole.VOLUNTEER)
         self._setup_admin_update(api_client, monkeypatch, target)
 
-        with patch("app.core.notifications.notify_role_changed", AsyncMock()), \
-             patch("asyncio.create_task") as task_mock:
+        notify_mock = AsyncMock()
+        with patch("app.core.notifications.notify_role_changed", notify_mock):
             response = api_client.patch(
                 f"/api/v1/users/{VALID_USER_OID}",
                 json={"role": "team_lead"},
             )
 
         assert response.status_code == 200
-        task_mock.assert_called()
+        notify_mock.assert_awaited()
 
     def test_deactivation_queues_notification(self, api_client, monkeypatch):
         target = make_user(uid=VALID_USER_OID, is_active=True)
         self._setup_admin_update(api_client, monkeypatch, target)
 
-        with patch("app.core.notifications.notify_account_status_changed", AsyncMock()), \
-             patch("asyncio.create_task") as task_mock:
+        notify_mock = AsyncMock()
+        with patch("app.core.notifications.notify_account_status_changed", notify_mock):
             response = api_client.patch(
                 f"/api/v1/users/{VALID_USER_OID}",
                 json={"is_active": False},
             )
 
         assert response.status_code == 200
-        task_mock.assert_called()
+        notify_mock.assert_awaited()
 
     def test_name_change_does_not_queue_notification(self, api_client, monkeypatch):
         target = make_user(uid=VALID_USER_OID)

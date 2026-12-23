@@ -2,7 +2,9 @@ from datetime import datetime
 from enum import Enum
 from typing import List, Optional
 
-from beanie import Document, Indexed
+from beanie import Indexed
+
+from app.models.base import BaseDocument
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.core.time import utc_now
@@ -19,13 +21,22 @@ class AdminAccessScope(str, Enum):
     SEND_REMINDERS = "send_reminders"
     MANAGE_INVITES = "manage_invites"
     MANAGE_PROJECTS = "manage_projects"
+    MANAGE_CRM = "manage_crm"
+    # Trust drawdown review is financially sensitive and deliberately separate
+    # from project management — it also gates revealing decrypted bank details.
+    REVIEW_DRAWDOWNS = "review_drawdowns"
+    # Entering starting balances and donor additions by hand.
+    MANAGE_TRUST_ACCOUNTS = "manage_trust_accounts"
+    # Lets an executive approve their own drawdown. Never silent: doing so
+    # requires a written justification and stamps the request as self-approved.
+    APPROVE_OWN_DRAWDOWN = "approve_own_drawdown"
     MANAGE_SETTINGS = "manage_settings"
     VIEW_AUDIT_LOGS = "view_audit_logs"
     VIEW_ADMIN_ACCESS = "view_admin_access"
     MANAGE_ADMIN_ACCESS = "manage_admin_access"
 
 
-class AdminAccessGrant(Document):
+class AdminAccessGrant(BaseDocument):
     user_id: Indexed(str)
     user_email: EmailStr
     user_name: str

@@ -3,6 +3,7 @@ Email service for sending reminder notifications.
 Uses SMTP (compatible with Gmail / Google Workspace).
 """
 
+import html
 import logging
 import smtplib
 import ssl
@@ -242,13 +243,20 @@ def build_join_request_reviewed_html(
     approved: bool,
     project_id: str,
     portal_url: str = "http://localhost:5173",
+    request_type: str = "access",
 ) -> str:
     status_label = "approved" if approved else "declined"
     status_color = "#16a34a" if approved else "#dc2626"
+    approved_message = {
+        "access": f"Great news — your request to join <strong>{project_name}</strong> has been approved. You now have access to the project.",
+        "lead": f"Great news — your request to lead <strong>{project_name}</strong> has been approved. You're now the project lead.",
+        "delete": f"Your request to delete <strong>{project_name}</strong> has been approved.",
+    }
+    declined_action = {"access": "join", "lead": "lead", "delete": "delete"}.get(request_type, "join")
     message = (
-        f"Great news — your request to join <strong>{project_name}</strong> has been approved. You now have access to the project."
+        approved_message.get(request_type, approved_message["access"])
         if approved
-        else f"Your request to join <strong>{project_name}</strong> was not approved at this time."
+        else f"Your request to {declined_action} <strong>{project_name}</strong> was not approved at this time."
     )
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
     <body style="margin:0;padding:0;font-family:'Inter',Arial,sans-serif;background:#f9fafb;">
@@ -300,7 +308,7 @@ def build_join_request_received_html(
                 <strong>{project_name}</strong> and is waiting for your review.
             </p>
             <div style="text-align:center;margin:1.5rem 0;">
-                <a href="{portal_url}/projects/{project_id}/join-requests"
+                <a href="{portal_url}/projects/{project_id}?tab=requests"
                    style="display:inline-block;background:#D4AF37;color:white;padding:0.75rem 2rem;border-radius:6px;text-decoration:none;font-weight:600;font-size:0.9rem;">
                     Review Request
                 </a>
@@ -480,6 +488,183 @@ def build_account_status_html(
     </div></body></html>"""
 
 
+def build_drawdown_received_html(
+    admin_name: str,
+    requester_name: str,
+    funding_category: str,
+    amount_display: str,
+    drawdown_id: str,
+    portal_url: str = "http://localhost:5173",
+) -> str:
+    """
+    Alert an admin that a drawdown request needs review.
+
+    Deliberately carries no banking details — routing and account numbers stay
+    behind portal authentication. The email only links to the review screen.
+    """
+    admin_name = html.escape(admin_name)
+    requester_name = html.escape(requester_name)
+    funding_category = html.escape(funding_category)
+    amount_display = html.escape(amount_display)
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+    <body style="margin:0;padding:0;font-family:'Inter',Arial,sans-serif;background:#f9fafb;">
+    <div style="max-width:560px;margin:2rem auto;background:white;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+        <div style="background:#222326;padding:1.5rem 2rem;text-align:center;">
+            <h1 style="margin:0;color:#D4AF37;font-size:1.25rem;font-weight:700;">Guardian's Embrace</h1>
+            <p style="margin:0.25rem 0 0;color:#9ca3af;font-size:0.8rem;">Volunteer Portal</p>
+        </div>
+        <div style="padding:2rem;">
+            <p style="margin:0 0 1rem;color:#334155;font-size:0.95rem;">Hi <strong>{admin_name}</strong>,</p>
+            <p style="margin:0 0 1rem;color:#334155;font-size:0.95rem;">
+                <strong>{requester_name}</strong> has submitted a trust drawdown request for
+                <strong>{funding_category}</strong>{amount_display} and is waiting for your review.
+            </p>
+            <p style="margin:0 0 1.5rem;color:#64748b;font-size:0.85rem;">
+                Bank details are stored encrypted and are not included in this email. Sign in to the
+                portal to review the request.
+            </p>
+            <div style="text-align:center;margin:1.5rem 0;">
+                <a href="{portal_url}/admin/drawdowns?request={drawdown_id}"
+                   style="display:inline-block;background:#D4AF37;color:white;padding:0.75rem 2rem;border-radius:6px;text-decoration:none;font-weight:600;font-size:0.9rem;">
+                    Review Request
+                </a>
+            </div>
+        </div>
+        <div style="background:#f9fafb;padding:1rem 2rem;border-top:1px solid #e2e8f0;text-align:center;">
+            <p style="margin:0;color:#9ca3af;font-size:0.7rem;">You received this because you review trust drawdowns at Guardian's Embrace.</p>
+        </div>
+    </div></body></html>"""
+
+
+def build_drawdown_reviewed_html(
+    requester_name: str,
+    approved: bool,
+    review_note: Optional[str],
+    drawdown_id: str,
+    portal_url: str = "http://localhost:5173",
+) -> str:
+    """Tell a requester their drawdown was approved or declined."""
+    action = "approved" if approved else "declined"
+    color = "#16a34a" if approved else "#dc2626"
+    requester_name = html.escape(requester_name)
+    review_note = html.escape(review_note) if review_note else review_note
+    note_block = (
+        f"""<div style="margin:0 0 1.5rem;padding:1rem;background:#f8fafc;border-left:3px solid {color};border-radius:4px;">
+                <p style="margin:0;color:#475569;font-size:0.9rem;white-space:pre-wrap;">{review_note}</p>
+            </div>"""
+        if review_note
+        else ""
+    )
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+    <body style="margin:0;padding:0;font-family:'Inter',Arial,sans-serif;background:#f9fafb;">
+    <div style="max-width:560px;margin:2rem auto;background:white;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+        <div style="background:#222326;padding:1.5rem 2rem;text-align:center;">
+            <h1 style="margin:0;color:#D4AF37;font-size:1.25rem;font-weight:700;">Guardian's Embrace</h1>
+            <p style="margin:0.25rem 0 0;color:#9ca3af;font-size:0.8rem;">Volunteer Portal</p>
+        </div>
+        <div style="padding:2rem;">
+            <p style="margin:0 0 1rem;color:#334155;font-size:0.95rem;">Hi <strong>{requester_name}</strong>,</p>
+            <p style="margin:0 0 1rem;color:#334155;font-size:0.95rem;">Your trust drawdown request has been reviewed.</p>
+            <p style="margin:0 0 1.5rem;">
+                <span style="display:inline-block;background:{color};color:white;padding:0.25rem 0.75rem;border-radius:999px;font-size:0.8rem;font-weight:600;text-transform:uppercase;">
+                    {action}
+                </span>
+            </p>
+            {note_block}
+            <div style="text-align:center;margin:1.5rem 0;">
+                <a href="{portal_url}/drawdowns/{drawdown_id}"
+                   style="display:inline-block;background:#D4AF37;color:white;padding:0.75rem 2rem;border-radius:6px;text-decoration:none;font-weight:600;font-size:0.9rem;">
+                    View Request
+                </a>
+            </div>
+        </div>
+        <div style="background:#f9fafb;padding:1rem 2rem;border-top:1px solid #e2e8f0;text-align:center;">
+            <p style="margin:0;color:#9ca3af;font-size:0.7rem;">You received this because you're a volunteer at Guardian's Embrace.</p>
+        </div>
+    </div></body></html>"""
+
+
+def build_contribution_declared_html(
+    admin_name: str,
+    contributor_name: str,
+    amount: str,
+    portal_url: str = "http://localhost:5173",
+) -> str:
+    """Alert a trust manager that a declared contribution needs confirming."""
+    admin_name = html.escape(admin_name)
+    contributor_name = html.escape(contributor_name)
+    amount = html.escape(amount)
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+    <body style="margin:0;padding:0;font-family:'Inter',Arial,sans-serif;background:#f9fafb;">
+    <div style="max-width:560px;margin:2rem auto;background:white;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+        <div style="background:#222326;padding:1.5rem 2rem;text-align:center;">
+            <h1 style="margin:0;color:#D4AF37;font-size:1.25rem;font-weight:700;">Guardian's Embrace</h1>
+            <p style="margin:0.25rem 0 0;color:#9ca3af;font-size:0.8rem;">Volunteer Portal</p>
+        </div>
+        <div style="padding:2rem;">
+            <p style="margin:0 0 1rem;color:#334155;font-size:0.95rem;">Hi <strong>{admin_name}</strong>,</p>
+            <p style="margin:0 0 1rem;color:#334155;font-size:0.95rem;">
+                <strong>{contributor_name}</strong> has recorded a contribution of <strong>{amount}</strong>.
+                Confirm it once the deposit has landed and it will be added to their trust.
+            </p>
+            <div style="text-align:center;margin:1.5rem 0;">
+                <a href="{portal_url}/admin/trust"
+                   style="display:inline-block;background:#D4AF37;color:white;padding:0.75rem 2rem;border-radius:6px;text-decoration:none;font-weight:600;font-size:0.9rem;">
+                    Review Contribution
+                </a>
+            </div>
+        </div>
+        <div style="background:#f9fafb;padding:1rem 2rem;border-top:1px solid #e2e8f0;text-align:center;">
+            <p style="margin:0;color:#9ca3af;font-size:0.7rem;">You received this because you manage trusts at Guardian's Embrace.</p>
+        </div>
+    </div></body></html>"""
+
+
+def build_contribution_reviewed_html(
+    user_name: str,
+    confirmed: bool,
+    amount: str,
+    review_note: Optional[str],
+    portal_url: str = "http://localhost:5173",
+) -> str:
+    """Tell the contributor whether their deposit was confirmed."""
+    action = "confirmed" if confirmed else "not confirmed"
+    color = "#16a34a" if confirmed else "#dc2626"
+    user_name = html.escape(user_name)
+    amount = html.escape(amount)
+    safe_note = html.escape(review_note) if review_note else None
+    note_block = (
+        f"""<div style="margin:0 0 1.5rem;padding:1rem;background:#f8fafc;border-left:3px solid {color};border-radius:4px;">
+                <p style="margin:0;color:#475569;font-size:0.9rem;white-space:pre-wrap;">{safe_note}</p>
+            </div>"""
+        if safe_note else ""
+    )
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+    <body style="margin:0;padding:0;font-family:'Inter',Arial,sans-serif;background:#f9fafb;">
+    <div style="max-width:560px;margin:2rem auto;background:white;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+        <div style="background:#222326;padding:1.5rem 2rem;text-align:center;">
+            <h1 style="margin:0;color:#D4AF37;font-size:1.25rem;font-weight:700;">Guardian's Embrace</h1>
+            <p style="margin:0.25rem 0 0;color:#9ca3af;font-size:0.8rem;">Volunteer Portal</p>
+        </div>
+        <div style="padding:2rem;">
+            <p style="margin:0 0 1rem;color:#334155;font-size:0.95rem;">Hi <strong>{user_name}</strong>,</p>
+            <p style="margin:0 0 1.5rem;color:#334155;font-size:0.95rem;">
+                Your contribution of <strong>{amount}</strong> has been <strong>{action}</strong>.
+            </p>
+            {note_block}
+            <div style="text-align:center;margin:1.5rem 0;">
+                <a href="{portal_url}/drawdowns"
+                   style="display:inline-block;background:#D4AF37;color:white;padding:0.75rem 2rem;border-radius:6px;text-decoration:none;font-weight:600;font-size:0.9rem;">
+                    View Your Trust
+                </a>
+            </div>
+        </div>
+        <div style="background:#f9fafb;padding:1rem 2rem;border-top:1px solid #e2e8f0;text-align:center;">
+            <p style="margin:0;color:#9ca3af;font-size:0.7rem;">You received this because you hold a trust at Guardian's Embrace.</p>
+        </div>
+    </div></body></html>"""
+
+
 def build_invitation_html(
     email: str,
     role: str,
@@ -538,3 +723,141 @@ def build_invitation_html(
     </body>
     </html>
     """
+
+
+def _email_shell(
+    greeting_name: str,
+    body_html: str,
+    button_label: str,
+    button_url: str,
+    footer: str,
+) -> str:
+    """
+    The standard portal email frame. Every argument except `body_html` is
+    escaped here; `body_html` must already be built from escaped values.
+    """
+    greeting_name = html.escape(greeting_name)
+    button_label = html.escape(button_label)
+    button_url = html.escape(button_url, quote=True)
+    footer = html.escape(footer)
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+    <body style="margin:0;padding:0;font-family:'Inter',Arial,sans-serif;background:#f9fafb;">
+    <div style="max-width:560px;margin:2rem auto;background:white;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+        <div style="background:#222326;padding:1.5rem 2rem;text-align:center;">
+            <h1 style="margin:0;color:#D4AF37;font-size:1.25rem;font-weight:700;">Guardian's Embrace</h1>
+            <p style="margin:0.25rem 0 0;color:#9ca3af;font-size:0.8rem;">Volunteer Portal</p>
+        </div>
+        <div style="padding:2rem;">
+            <p style="margin:0 0 1rem;color:#334155;font-size:0.95rem;">Hi <strong>{greeting_name}</strong>,</p>
+            {body_html}
+            <div style="text-align:center;margin:1.5rem 0;">
+                <a href="{button_url}"
+                   style="display:inline-block;background:#D4AF37;color:white;padding:0.75rem 2rem;border-radius:6px;text-decoration:none;font-weight:600;font-size:0.9rem;">
+                    {button_label}
+                </a>
+            </div>
+        </div>
+        <div style="background:#f9fafb;padding:1rem 2rem;border-top:1px solid #e2e8f0;text-align:center;">
+            <p style="margin:0;color:#9ca3af;font-size:0.7rem;">{footer}</p>
+        </div>
+    </div></body></html>"""
+
+
+def _paragraph(text_html: str) -> str:
+    return f'<p style="margin:0 0 1rem;color:#334155;font-size:0.95rem;">{text_html}</p>'
+
+
+def _quote_block(text: Optional[str], color: str = "#D4AF37") -> str:
+    if not text:
+        return ""
+    return (
+        f'<div style="margin:0 0 1.5rem;padding:1rem;background:#f8fafc;border-left:3px solid {color};border-radius:4px;">'
+        f'<p style="margin:0;color:#475569;font-size:0.9rem;white-space:pre-wrap;">{html.escape(text)}</p></div>'
+    )
+
+
+def build_rate_change_requested_html(
+    admin_name: str,
+    requester_name: str,
+    change_summary: str,
+    reason: str,
+    portal_url: str = "http://localhost:5173",
+) -> str:
+    """Alert a trust manager that someone has asked to change their agreed rate."""
+    body = _paragraph(
+        f"<strong>{html.escape(requester_name)}</strong> has asked to change their agreed support: "
+        f"<strong>{html.escape(change_summary)}</strong>."
+    ) + _quote_block(reason)
+    return _email_shell(
+        admin_name, body, "Review Request", f"{portal_url}/admin/trust#rate-changes",
+        "You received this because you manage trusts at Guardian's Embrace.",
+    )
+
+
+def build_rate_change_reviewed_html(
+    user_name: str,
+    approved: bool,
+    change_summary: str,
+    review_note: Optional[str],
+    portal_url: str = "http://localhost:5173",
+) -> str:
+    """Tell a trust holder whether their requested rate change was approved."""
+    action = "approved" if approved else "declined"
+    color = "#16a34a" if approved else "#dc2626"
+    body = _paragraph(
+        f"Your request to change your agreed support (<strong>{html.escape(change_summary)}</strong>) "
+        f'has been <strong style="color:{color};">{action}</strong>.'
+    ) + _quote_block(review_note, color)
+    return _email_shell(
+        user_name, body, "View Your Trust", f"{portal_url}/drawdowns?tab=rates",
+        "You received this because you hold a trust at Guardian's Embrace.",
+    )
+
+
+def build_second_opinion_invite_html(
+    reviewer_name: str,
+    requester_name: str,
+    invited_by_name: str,
+    request_summary: str,
+    message: Optional[str],
+    review_url: str,
+    expires_on: str,
+) -> str:
+    """
+    Ask someone — possibly outside the organisation — for a second opinion.
+
+    The link carries a single-use token; no bank details or balances are shown
+    on the page it opens, only the request itself.
+    """
+    who = html.escape(invited_by_name)
+    body = _paragraph(
+        f"<strong>{who}</strong> has asked for your second opinion on a trust drawdown request "
+        f"from <strong>{html.escape(requester_name)}</strong>: <strong>{html.escape(request_summary)}</strong>."
+    ) + _quote_block(message) + (
+        '<p style="margin:0 0 1rem;color:#64748b;font-size:0.85rem;">'
+        "You don't need an account. The link below opens the request and lets you record whether you "
+        f"support it, with any comments. It works once and expires on {html.escape(expires_on)}.</p>"
+    )
+    return _email_shell(
+        reviewer_name, body, "Give Your Opinion", review_url,
+        "You received this because someone at Guardian's Embrace asked for your opinion. "
+        "If you weren't expecting it, you can ignore this email.",
+    )
+
+
+def build_second_opinion_responded_html(
+    recipient_name: str,
+    reviewer_name: str,
+    verdict_label: str,
+    comment: Optional[str],
+    link_url: str,
+) -> str:
+    """Tell the requester (and whoever asked) that a second opinion has come back."""
+    body = _paragraph(
+        f"<strong>{html.escape(reviewer_name)}</strong> has given their second opinion on the drawdown "
+        f"request: <strong>{html.escape(verdict_label)}</strong>."
+    ) + _quote_block(comment)
+    return _email_shell(
+        recipient_name, body, "View Request", link_url,
+        "You received this because you asked for, or are the subject of, a second opinion at Guardian's Embrace.",
+    )

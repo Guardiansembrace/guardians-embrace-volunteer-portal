@@ -64,8 +64,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null);
     };
 
+    // First sign-in uses set-name, which the server accepts only once; every
+    // later correction is a profile update (validated and audit-logged).
     const setName = async (fullName: string) => {
-        const updatedUser = await api.setName(fullName);
+        const updatedUser = user?.profile_complete
+            ? await api.updateMyName(fullName)
+            : await api.setName(fullName);
         setUser(updatedUser);
     };
 

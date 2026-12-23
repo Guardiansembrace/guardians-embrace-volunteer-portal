@@ -7,7 +7,9 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional, List
 
-from beanie import Document, Indexed, Link
+from beanie import Indexed, Link
+
+from app.models.base import BaseDocument
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from app.core.time import utc_now
@@ -55,7 +57,7 @@ class SubmissionBase(BaseModel):
     status: SubmissionStatus = SubmissionStatus.DRAFT
 
 
-class Submission(Document, SubmissionBase):
+class Submission(BaseDocument, SubmissionBase):
     """
     Submission document stored in MongoDB.
     Represents a volunteer's weekly update.

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell } from 'lucide-react';
+import { Bell, Settings } from 'lucide-react';
 import { api } from '../lib/api';
 import type { AppNotification } from '../lib/api';
+import { parseServerTime } from '../lib/serverTime';
 
 const POLL_INTERVAL_MS = 60_000;
 
 function timeAgo(isoDate: string): string {
-    const diff = Date.now() - new Date(isoDate).getTime();
+    const diff = Date.now() - parseServerTime(isoDate).getTime();
     const mins = Math.floor(diff / 60_000);
     if (mins < 1) return 'just now';
     if (mins < 60) return `${mins}m ago`;
@@ -56,21 +57,35 @@ export function NotificationBell() {
         };
     }, []);
 
-    const handleOpen = async () => {
-        setOpen(prev => !prev);
-        if (!open && unreadCount > 0) {
-            try {
-                await api.markAllNotificationsRead();
-                setUnreadCount(0);
-                setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-            } catch {
-                // ignore
-            }
+    const handleOpen = () => {
+        const next = !open;
+        setOpen(next);
+        // Refresh on open so the list is current without waiting for the poll.
+        if (next) fetchNotifications();
+    };
+
+    const handleMarkAllRead = async () => {
+        if (unreadCount === 0) return;
+        const previous = notifications;
+        setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+        setUnreadCount(0);
+        try {
+            await api.markAllNotificationsRead();
+        } catch {
+            // Roll back to the server's truth if the call fails.
+            setNotifications(previous);
+            fetchNotifications();
         }
     };
 
     const handleClick = (n: AppNotification) => {
         setOpen(false);
+        // Mark just this one read (optimistically) before navigating.
+        if (!n.read) {
+            setNotifications(prev => prev.map(item => (item.id === n.id ? { ...item, read: true } : item)));
+            setUnreadCount(prev => Math.max(0, prev - 1));
+            api.markNotificationRead(n.id).catch(() => fetchNotifications());
+        }
         if (n.link) navigate(n.link);
     };
 
@@ -144,12 +159,39 @@ export function NotificationBell() {
                         justifyContent: 'space-between',
                         alignItems: 'center',
                     }}>
-                        <span style={{ fontWeight: 700, fontSize: '0.875rem', color: 'var(--color-text-primary)' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.875rem', color: 'var(--color-text-primary)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                             Notifications
+                            <button
+                                type="button"
+                                onClick={() => { setOpen(false); navigate('/settings/notifications'); }}
+                                title="Notification settings"
+                                aria-label="Notification settings"
+                                style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, lineHeight: 0, color: 'var(--color-text-muted)' }}
+                            >
+                                <Settings size={14} />
+                            </button>
                         </span>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                            {unreadCount === 0 ? 'All caught up' : `${unreadCount} unread`}
-                        </span>
+                        {unreadCount === 0 ? (
+                            <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                                All caught up
+                            </span>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={handleMarkAllRead}
+                                style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    cursor: 'pointer',
+                                    fontSize: '0.75rem',
+                                    fontWeight: 600,
+                                    color: 'var(--color-accent, #b8860b)',
+                                    padding: 0,
+                                }}
+                            >
+                                Mark all read ({unreadCount})
+                            </button>
+                        )}
                     </div>
 
                     <div style={{ maxHeight: 380, overflowY: 'auto' }}>

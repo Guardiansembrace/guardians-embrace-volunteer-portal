@@ -2,7 +2,9 @@ from datetime import datetime
 from enum import Enum
 from typing import List, Optional
 
-from beanie import Document, Link
+from beanie import Link
+
+from app.models.base import BaseDocument
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.time import utc_now
@@ -49,7 +51,7 @@ class ProjectBase(BaseModel):
         return normalized
 
 
-class Project(Document, ProjectBase):
+class Project(BaseDocument, ProjectBase):
     """
     Project document stored in MongoDB.
     Represents a specific initiative or campaign.

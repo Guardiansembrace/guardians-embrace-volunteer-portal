@@ -4,6 +4,9 @@
 fastapi==0.109.0
 python-multipart==0.0.6
 python-jose[cryptography]==3.3.0
+# Explicit rather than relying on the python-jose extra: this is what encrypts
+# trust drawdown bank details at rest (app/core/crypto.py).
+cryptography>=42.0.0
 google-auth==2.27.0
 google-auth-oauthlib==1.2.0
 google-api-python-client>=2.100.0

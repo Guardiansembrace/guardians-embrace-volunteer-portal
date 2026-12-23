@@ -7,7 +7,9 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional, List
 
-from beanie import Document, Indexed
+from beanie import Indexed
+
+from app.models.base import BaseDocument
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.email_identity import normalize_email
@@ -39,7 +41,7 @@ class UserBase(BaseModel):
         return normalize_email(str(value))
 
 
-class User(Document, UserBase):
+class User(BaseDocument, UserBase):
     """
     User document stored in MongoDB.
     Created automatically when a user first logs in via Google OAuth.
@@ -88,7 +90,14 @@ class User(Document, UserBase):
     notif_admin_comment: bool = True
     notif_join_request_reviewed: bool = True
     notif_join_request_received: bool = True
-    notif_project_activity: bool = False
+    notif_project_activity: bool = True
+    notif_drawdown_request_received: bool = True
+    notif_drawdown_request_reviewed: bool = True
+    notif_contribution_declared: bool = True
+    notif_contribution_reviewed: bool = True
+    notif_rate_change_requested: bool = True
+    notif_rate_change_reviewed: bool = True
+    notif_second_opinion_responded: bool = True
 
     class Settings:
         name = "users"
@@ -116,10 +125,27 @@ class UserCreate(BaseModel):
     picture: Optional[str] = None
 
 
+def clean_person_name(value: str) -> str:
+    """Trim and collapse spaces; a name appears on official timesheets, so keep it sane."""
+    cleaned = " ".join((value or "").split())
+    if len(cleaned) < 2:
+        raise ValueError("Name must be at least 2 characters.")
+    if len(cleaned) > 100:
+        raise ValueError("Name must be 100 characters or fewer.")
+    if not any(ch.isalpha() for ch in cleaned):
+        raise ValueError("Name must contain letters.")
+    return cleaned
+
+
 class UserUpdate(BaseModel):
     """Schema for updating user profile."""
     name: Optional[str] = None
     team: Optional[str] = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: Optional[str]) -> Optional[str]:
+        return None if value is None else clean_person_name(value)
 
 
 class UserAdminUpdate(BaseModel):
@@ -167,6 +193,8 @@ class UserResponse(BaseModel):
     notif_admin_comment: bool = True
     notif_join_request_reviewed: bool = True
     notif_join_request_received: bool = True
-    notif_project_activity: bool = False
+    notif_project_activity: bool = True
+    notif_drawdown_request_received: bool = True
+    notif_drawdown_request_reviewed: bool = True
 
     model_config = ConfigDict(from_attributes=True)

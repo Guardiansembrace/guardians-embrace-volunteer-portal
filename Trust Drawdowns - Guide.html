@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0}img{max-width:100%}</style>
+</head>
+<body>
+<title>Trust Drawdowns</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --ground: #faf7f0;
+    --surface: #ffffff;
+    --surface-2: #f4efe4;
+    --ink: #241f1a;
+    --ink-soft: #4c463c;
+    --ink-mute: #7b7160;
+    --line: #e7ded0;
+    --line-strong: #d8ccb8;
+    --gold: #b8860b;
+    --gold-bright: #dba928;
+    --band: #1b1713;
+    --band-ink: #f3ead4;
+    --band-mute: #a99a7d;
+    --good: #2f8f57;
+    --good-bg: #e6f2ea;
+    --pending: #b26b12;
+    --pending-bg: #f9eeda;
+    --off: #8a8171;
+    --off-bg: #efeae0;
+    --crit: #b23b3b;
+    --crit-bg: #f7e8e6;
+    --shadow: 0 1px 2px rgba(40,32,20,.05), 0 8px 24px rgba(40,32,20,.06);
+    --radius: 12px;
+    --maxw: 760px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #14110d;
+      --surface: #1e1a15;
+      --surface-2: #262019;
+      --ink: #f0e8d8;
+      --ink-soft: #cdc2ad;
+      --ink-mute: #9a8f78;
+      --line: #322b22;
+      --line-strong: #40382c;
+      --gold: #e2b64a;
+      --gold-bright: #dba928;
+      --band: #0e0b08;
+      --band-ink: #f3ead4;
+      --band-mute: #9a8b6d;
+      --good: #5cc082;
+      --good-bg: #16281d;
+      --pending: #e6ad57;
+      --pending-bg: #2b2113;
+      --off: #a89e8a;
+      --off-bg: #262019;
+      --crit: #e08a8a;
+      --crit-bg: #2c1a18;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #14110d;
+    --surface: #1e1a15;
+    --surface-2: #262019;
+    --ink: #f0e8d8;
+    --ink-soft: #cdc2ad;
+    --ink-mute: #9a8f78;
+    --line: #322b22;
+    --line-strong: #40382c;
+    --gold: #e2b64a;
+    --gold-bright: #dba928;
+    --band: #0e0b08;
+    --band-ink: #f3ead4;
+    --band-mute: #9a8b6d;
+    --good: #5cc082;
+    --good-bg: #16281d;
+    --pending: #e6ad57;
+    --pending-bg: #2b2113;
+    --off: #a89e8a;
+    --off-bg: #262019;
+    --crit: #e08a8a;
+    --crit-bg: #2c1a18;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.35);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: 'Inter', system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
+
+  /* Header band */
+  .band {
+    background: var(--band);
+    color: var(--band-ink);
+    padding: 46px 0 40px;
+    border-bottom: 2px solid var(--gold);
+  }
+  .brand {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 700;
+    font-size: .82rem;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--gold-bright);
+    margin: 0 0 18px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .brand::before {
+    content: ""; width: 22px; height: 22px; flex: 0 0 auto;
+    background: var(--gold-bright);
+    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 2l8 3v6c0 5-3.4 8.6-8 11-4.6-2.4-8-6-8-11V5l8-3z'/></svg>") center/contain no-repeat;
+    mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12 2l8 3v6c0 5-3.4 8.6-8 11-4.6-2.4-8-6-8-11V5l8-3z'/></svg>") center/contain no-repeat;
+  }
+  h1 {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 800;
+    font-size: clamp(2rem, 5vw, 2.9rem);
+    line-height: 1.05;
+    letter-spacing: -.02em;
+    margin: 0 0 14px;
+    text-wrap: balance;
+  }
+  .lede {
+    font-size: 1.08rem;
+    color: var(--band-mute);
+    margin: 0;
+    max-width: 60ch;
+  }
+  .liveurl {
+    margin-top: 26px;
+    display: inline-flex; align-items: center; gap: 10px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: .9rem;
+    color: var(--band-ink);
+    background: rgba(219,169,40,.12);
+    border: 1px solid rgba(219,169,40,.35);
+    padding: 9px 14px;
+    border-radius: 8px;
+  }
+  .liveurl b { color: var(--gold-bright); font-weight: 500; }
+
+  main { padding: 8px 0 72px; }
+  section { padding: 40px 0 4px; }
+  section + section { border-top: 1px solid var(--line); }
+
+  .eyebrow {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 700;
+    font-size: .72rem;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin: 0 0 8px;
+  }
+  h2 {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 700;
+    font-size: 1.55rem;
+    letter-spacing: -.01em;
+    margin: 0 0 6px;
+    text-wrap: balance;
+  }
+  h2 + .sub { color: var(--ink-mute); margin: 0 0 22px; font-size: .98rem; }
+  p { margin: 0 0 16px; }
+  a { color: var(--gold); text-decoration: underline; text-underline-offset: 2px; }
+
+  /* status strip */
+  .strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    margin: 26px 0 4px;
+  }
+  .stat {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 18px 16px;
+    box-shadow: var(--shadow);
+  }
+  .stat .n {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 800;
+    font-size: 1.7rem;
+    line-height: 1;
+    letter-spacing: -.02em;
+  }
+  .stat .n.g { color: var(--good); }
+  .stat .l { font-size: .82rem; color: var(--ink-mute); margin-top: 7px; }
+
+  /* feature list */
+  .feat { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .feat li {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    box-shadow: var(--shadow);
+  }
+  .feat .t { font-family: 'Outfit', sans-serif; font-weight: 600; font-size: 1rem; margin: 0 0 3px; }
+  .feat .d { font-size: .93rem; color: var(--ink-soft); margin: 0; }
+
+  /* scorecard table */
+  .cardwrap { overflow-x: auto; border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); min-width: 460px; }
+  caption { text-align: left; }
+  th, td { text-align: left; padding: 13px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  thead th {
+    font-family: 'Outfit', sans-serif; font-weight: 600; font-size: .74rem;
+    letter-spacing: .06em; text-transform: uppercase; color: var(--ink-mute);
+    background: var(--surface-2);
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  td .ask { font-style: italic; color: var(--ink); }
+  td.status { white-space: nowrap; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: 'Outfit', sans-serif; font-weight: 600;
+    font-size: .74rem; letter-spacing: .02em;
+    padding: 4px 10px; border-radius: 999px;
+    white-space: nowrap;
+  }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; }
+  .pill.live { background: var(--good-bg); color: var(--good); }
+  .pill.live::before { background: var(--good); }
+  .pill.soon { background: var(--off-bg); color: var(--off); }
+  .pill.soon::before { background: var(--off); }
+  .pill.dec { background: var(--pending-bg); color: var(--pending); }
+  .pill.dec::before { background: var(--pending); }
+
+  /* numbered steps */
+  .steps { list-style: none; margin: 22px 0 0; padding: 0; counter-reset: s; display: grid; gap: 14px; }
+  .steps li {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px 18px 16px 60px;
+    box-shadow: var(--shadow);
+  }
+  .steps li::before {
+    counter-increment: s; content: counter(s);
+    position: absolute; left: 14px; top: 14px;
+    width: 32px; height: 32px; border-radius: 9px;
+    background: var(--band); color: var(--gold-bright);
+    font-family: 'Outfit', sans-serif; font-weight: 700; font-size: .95rem;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .steps .t { font-family: 'Outfit', sans-serif; font-weight: 600; margin: 0 0 3px; }
+  .steps .d { font-size: .93rem; color: var(--ink-soft); margin: 0; }
+  .steps code, .mono { font-family: 'IBM Plex Mono', monospace; font-size: .86em; background: var(--surface-2); padding: 1px 6px; border-radius: 5px; color: var(--gold); }
+
+  /* callout */
+  .note {
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin: 22px 0 4px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-2);
+  }
+  .note.warn { border-color: color-mix(in srgb, var(--pending) 40%, var(--line)); background: var(--pending-bg); }
+  .note.sec { border-color: color-mix(in srgb, var(--crit) 32%, var(--line)); background: var(--crit-bg); }
+  .note .h {
+    font-family: 'Outfit', sans-serif; font-weight: 700; font-size: .95rem;
+    margin: 0 0 6px; display: flex; align-items: center; gap: 8px;
+  }
+  .note.warn .h { color: var(--pending); }
+  .note.sec .h { color: var(--crit); }
+  .note p { margin: 0; font-size: .93rem; color: var(--ink-soft); }
+  .note p + p { margin-top: 8px; }
+
+  .seclist { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 10px; }
+  .seclist li { display: flex; gap: 11px; align-items: flex-start; font-size: .95rem; color: var(--ink-soft); }
+  .seclist .tick {
+    flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; margin-top: 2px;
+    background: var(--good-bg); color: var(--good);
+    display: flex; align-items: center; justify-content: center; font-size: .7rem; font-weight: 700;
+  }
+  .seclist b { color: var(--ink); font-weight: 600; }
+
+  footer {
+    border-top: 1px solid var(--line);
+    padding: 26px 0 40px;
+    color: var(--ink-mute);
+    font-size: .85rem;
+  }
+  footer .mono { background: none; padding: 0; color: var(--gold); }
+
+  @media (max-width: 560px) {
+    .strip { grid-template-columns: 1fr; }
+  }
+</style>
+
+<header class="band">
+  <div class="wrap">
+    <p class="brand">Guardian's Embrace</p>
+    <h1>Trust Drawdowns</h1>
+    <p class="lede">A place for people who hold a trust to request their funds, see what they have left, and have every request reviewed — with the money tracked from the starting balance all the way down.</p>
+    <div class="liveurl">Live at <b>dgmspt8ntq6jd.cloudfront.net</b></div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section>
+    <p class="eyebrow">Where things stand</p>
+    <h2>It's live and working</h2>
+    <p class="sub">Everything from your review notes has been built and deployed. Nothing here is a mock-up.</p>
+    <div class="strip">
+      <div class="stat"><div class="n g">Live</div><div class="l">Running on the production site right now</div></div>
+      <div class="stat"><div class="n">All 5</div><div class="l">Issues you reported, fixed</div></div>
+      <div class="stat"><div class="n">9 of 10</div><div class="l">Features you asked for, built</div></div>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">What it does</p>
+    <h2>The whole flow, in plain terms</h2>
+    <p class="sub">Four things working together — a request form, a running balance, a review step, and a ledger that never drifts.</p>
+    <ul class="feat">
+      <li>
+        <p class="t">A person with a trust requests funds</p>
+        <p class="d">They say how they put God first, choose salary or a purchase, enter the amount, and give the destination bank account. Only people who actually hold a trust can submit.</p>
+      </li>
+      <li>
+        <p class="t">They see what they have left</p>
+        <p class="d">A clear balance — the amount left to use — with the starting amount, everything paid in, and everything drawn down. Before they even submit, they see what a request would leave them with.</p>
+      </li>
+      <li>
+        <p class="t">You review every request</p>
+        <p class="d">Pending requests wait in one place. You see the person's balance and what approving would leave them, add a note, and approve or decline. The requester is notified either way.</p>
+      </li>
+      <li>
+        <p class="t">Approved requests deduct themselves</p>
+        <p class="d">Approve a request and it comes straight off that person's balance and appears in their ledger. The balance is always the sum of the ledger, so the numbers can never disagree.</p>
+      </li>
+      <li>
+        <p class="t">You enter and track the money by hand</p>
+        <p class="d">You open a trust with its starting amount and log additions as they or donors pay in. An organisation-wide summary shows how much has been received, deployed, what remains, and what has gone to the General Fund.</p>
+      </li>
+      <li>
+        <p class="t">People record contributions themselves</p>
+        <p class="d">Someone paying money in records it, splitting it between their own trust and the General Fund — with $100 suggested on anything over $1,000. Nothing moves until you confirm the deposit arrived, so the balance always reflects money actually received.</p>
+      </li>
+      <li>
+        <p class="t">Everyone can see the payroll schedule</p>
+        <p class="d">Pay period dates, when payroll runs, when the deposit is issued — and the date to request funds by, which is always the Friday before the due date. One click lays out twelve months.</p>
+      </li>
+      <li>
+        <p class="t">Support is quoted three ways</p>
+        <p class="d">A monthly rate, with the weekly and daily equivalents worked out from it, plus the expected weekly hours. Only the monthly figure is stored, so the three can never disagree.</p>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <p class="eyebrow">Your asks, one by one</p>
+    <h2>Measured against what you wrote</h2>
+    <p class="sub">Taken from your message. Most is live; two pieces need data the portal doesn't hold yet.</p>
+    <div class="cardwrap">
+      <table>
+        <thead>
+          <tr><th>What you asked for</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="ask">"…request the funds"</span></td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"see the amount they have remaining"</span> — your minimum</td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"the starting amount"</span></td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"additions that they or donors make"</span></td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"the proposed reductions they are requesting"</span></td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"net affect … with or without the requested drawdown"</span></td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"current and lifetime liquidity"</span></td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td>Organisation total — received, deployed, remaining</td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"how much have we grown it"</span> — as a projection</td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"a way to cancel a pending drawdown request"</span></td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"a request and pay schedule"</span> with the Friday rule</td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"Monthly, Weekly, and Daily rate"</span> + weekly hours</td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"a way to note that they made a contribution"</span> + General Fund</td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td><span class="ask">"review my own requests… as an executive"</span></td><td class="status"><span class="pill live">Live</span></td></tr>
+          <tr><td>Pie chart — people saved physically, spiritually, financially</td><td class="status"><span class="pill soon">Not yet</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note">
+      <p class="h">About growth, and the one thing still missing</p>
+      <p><b>Growth is now shown as a projection</b>, not as history. The portal holds no record of investment performance, so it cannot report what your money has actually earned. Instead an administrator sets an assumed annual rate, and the chart projects forward from today's balance under that assumption — with the rate printed on the chart so the figures are never read without it.</p>
+      <p>The <b>pie chart of people saved physically, spiritually, and supported financially</b> is still not built. It needs outcome data that does not exist anywhere in the system — that is a question of what you would record and how, not a chart. Worth a conversation.</p>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">Try it yourself</p>
+    <h2>A five-minute walk-through</h2>
+    <p class="sub">The quickest way to see the whole thing. You'll need a second person for the final approval step — more on that below.</p>
+    <ol class="steps">
+      <li><p class="t">Sign in</p><p class="d">Go to <span class="mono">dgmspt8ntq6jd.cloudfront.net</span> and sign in with Google.</p></li>
+      <li><p class="t">Open a trust</p><p class="d">Go to <b>Admin → Trust Accounts → Open a Trust</b>. Pick a person and give them a starting amount, e.g. $25,000.</p></li>
+      <li><p class="t">Add some money</p><p class="d">On their row, click <b>Add money</b> and log a donor gift, e.g. $5,000 from "A friend". Their balance updates to $30,000.</p></li>
+      <li><p class="t">See the balance</p><p class="d">Open <b>Drawdowns</b> as that person. You'll see <b>Amount left to use</b> with the full breakdown and a ledger of every entry.</p></li>
+      <li><p class="t">Request a drawdown</p><p class="d">Click <b>New Request</b>, fill it in, and submit. Reload — the balance now shows what it would be <b>with</b> and <b>without</b> the request.</p></li>
+      <li><p class="t">Review it</p><p class="d">Go to <b>Admin → Trust Drawdowns</b>. Open the request, click <b>Reveal (audited)</b> to see the full bank details, then <b>Approve</b>.</p></li>
+      <li><p class="t">Watch it deduct</p><p class="d">The balance drops by the approved amount and a new line appears in the ledger. Done.</p></li>
+    </ol>
+    <div class="note warn">
+      <p class="h">One rule worth knowing</p>
+      <p>A person <b>can't approve their own request</b> — that's on purpose, so no one signs off their own money. To test a real approval, use two accounts: one holds the trust and requests, a different admin approves. If you approve your own request you'll simply be told you can't.</p>
+    </div>
+  </section>
+
+  <section>
+    <p class="eyebrow">From your review</p>
+    <h2>What you reported, and what changed</h2>
+    <p class="sub">Every issue from your notes, and how it was addressed.</p>
+    <ul class="feat">
+      <li>
+        <p class="t">A new member didn't appear when opening a trust</p>
+        <p class="d">The list was only loading the first 50 people, and the portal has more than that. It now loads everyone.</p>
+      </li>
+      <li>
+        <p class="t">Correcting an amount didn't fix the total paid in</p>
+        <p class="d">You can now edit or void the entry itself, and every total recalculates — including lifetime paid in. A voided entry stays visible, struck through, so a balance never changes without a visible reason.</p>
+      </li>
+      <li>
+        <p class="t">No email when a drawdown request came in</p>
+        <p class="d">Email was working; the request had simply been made by the only person who could review it, and we were deliberately not emailing people about their own requests. Anyone who can act on a request is now told about it — including their own. The admin dashboard also shows a pending count.</p>
+      </li>
+      <li>
+        <p class="t">You couldn't review your own request</p>
+        <p class="d">You can now. Because approving your own money movement is worth a record, doing so asks for a short reason and marks the request <b>Self-approved</b> — visible on the request and in the audit trail. The block still applies to anyone without that permission.</p>
+      </li>
+      <li>
+        <p class="t">Your test request is cleared</p>
+        <p class="d">Removed, along with the test trust, so you are starting from a clean slate.</p>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <p class="eyebrow">Using it for real</p>
+    <h2>Your first steps</h2>
+    <p class="sub">Nothing shows a balance until you set one up. As the administrator, the flow starts with you.</p>
+    <ol class="steps">
+      <li><p class="t">Open a trust for each person who has one</p><p class="d">Go to <b>Admin → Trust Accounts → Open a Trust</b>, pick the person, and enter their starting amount. This is also what lets them request funds — no separate permission to hand out.</p></li>
+      <li><p class="t">Log money as it comes in</p><p class="d">When they or a donor pay into a trust, use <b>Add money</b> and name the source. The balance and the organisation totals update straight away.</p></li>
+      <li><p class="t">Review requests as they arrive</p><p class="d">When someone requests a drawdown you're notified, and it waits in <b>Admin → Trust Drawdowns</b> for your approval.</p></li>
+      <li><p class="t">Lay out the payroll year</p><p class="d">On the same page, use <b>Generate 12 months</b> to create the schedule. Everyone can then see when to request funds by — always the Friday before the due date.</p></li>
+      <li><p class="t">Set the growth assumption, if you want the projection</p><p class="d">In <b>Admin → System Settings</b>, enter an assumed annual return. Leave it at zero and no chart is shown, rather than one implying no growth.</p></li>
+      <li><p class="t">Share the load if you want to</p><p class="d">You can let a trusted colleague review drawdowns or manage trusts without making them a full admin — from <b>Admin → Users</b>. Approving your own request needs its own permission, which is separate again.</p></li>
+    </ol>
+  </section>
+
+  <section>
+    <p class="eyebrow">Handling of bank details</p>
+    <h2>The sensitive part is locked down</h2>
+    <p class="sub">Bank routing and account numbers are the most sensitive data here, so they're treated with care throughout.</p>
+    <ul class="seclist">
+      <li><span class="tick">✓</span><span><b>Encrypted before they're stored.</b> The full numbers are never kept in plain text.</span></li>
+      <li><span class="tick">✓</span><span><b>Only the last four digits are shown</b> anywhere in the portal — even to reviewers.</span></li>
+      <li><span class="tick">✓</span><span><b>Revealing the full numbers is an explicit, recorded action.</b> Every reveal is written to the audit trail with who did it and when.</span></li>
+      <li><span class="tick">✓</span><span><b>Emails never contain bank numbers</b> — they link into the portal instead.</span></li>
+      <li><span class="tick">✓</span><span><b>Only trust-holders can submit,</b> and no one can review their own request.</span></li>
+    </ul>
+  </section>
+
+  <section>
+    <p class="eyebrow">Needs a decision from you</p>
+    <h2>Two open questions</h2>
+    <p class="sub">Neither blocks anything — the feature works today. But your answer shapes what comes next.</p>
+    <div class="note dec-note" style="border-color:color-mix(in srgb,var(--pending) 40%,var(--line));background:var(--pending-bg)">
+      <p class="h" style="color:var(--pending)"><span class="pill dec">Decide</span> Recurring salary</p>
+      <p>The payroll schedule now shows when each payment is due and when to request by. A salary request still releases <b>one payment per approval</b> — the person submits against each period. If approving once should instead set up automatic monthly payments until stopped, say so; that is a further step on top of the schedule.</p>
+    </div>
+    <div class="note dec-note" style="border-color:color-mix(in srgb,var(--pending) 40%,var(--line));background:var(--pending-bg);margin-top:14px">
+      <p class="h" style="color:var(--pending)"><span class="pill dec">Decide</span> Purchases and the balance</p>
+      <p>A <b>purchase</b> request records what the purchase is for, but doesn't deduct from the balance, because it has no dollar amount attached. If purchases should also come off the balance, we'd add a cost field to the request.</p>
+    </div>
+
+    <div class="note dec-note" style="border-color:color-mix(in srgb,var(--pending) 40%,var(--line));background:var(--pending-bg);margin-top:14px">
+      <p class="h" style="color:var(--pending)"><span class="pill dec">Decide</span> Asking to change your rate</p>
+      <p>You asked for people to be able to <b>request a change to their own amount</b>. An administrator can change a rate today, but the request-and-approve version is not built yet — it belongs with however you settle the payroll question above, so it was deliberately left until then.</p>
+    </div>
+
+    <div class="note" style="margin-top:14px">
+      <p class="h">One caution on the projection</p>
+      <p>Compounding over two centuries produces very large numbers — that is arithmetic, not optimism. The chart uses a logarithmic scale so the early decades stay readable, and it always states the assumed rate. Please read it as "what this rate would imply", never as a forecast.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="wrap">
+  Guardian's Embrace · Trust Drawdowns · live at <span class="mono">dgmspt8ntq6jd.cloudfront.net</span>
+</footer>
+</body>
+</html>

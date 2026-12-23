@@ -1,5 +1,5 @@
 from typing import Any, Dict, List, Literal, Optional
-from beanie import Document
+from app.models.base import BaseDocument
 from pydantic import BaseModel, Field
 
 DayOfWeek = Literal[
@@ -36,11 +36,16 @@ class WeeklyUpdateSettings(BaseModel):
     allow_late_submissions: bool = True
     timezone: str = "America/New_York"
 
-class AdminSettings(Document):
+class AdminSettings(BaseDocument):
     """
     Singleton document to store global configurations.
     """
     settings_id: str = "global"
+
+    # Assumed annual return used to project trust growth. Zero means "not set":
+    # the portal holds no investment data of its own, so this is an explicit
+    # assumption an administrator enters, never a figure derived from anything.
+    assumed_annual_return_percent: float = 0.0
     
     # Tags available for work entries
     tags: List[str] = [

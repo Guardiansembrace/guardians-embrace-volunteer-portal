@@ -84,6 +84,11 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-this-in-production-to-a-secure-random-string"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
+
+    # Field-level encryption for sensitive at-rest values (bank routing/account
+    # numbers). urlsafe-base64 32-byte Fernet key; falls back to a key derived
+    # from jwt_secret when unset. See app/core/crypto.py.
+    field_encryption_key: str = ""
     
     # Admin emails (comma-separated in env)
     admin_emails: str = ""
@@ -121,6 +126,11 @@ class Settings(BaseSettings):
     smtp_use_starttls: bool = True
     smtp_use_ssl: bool = False
     smtp_validate_certs: bool = True
+
+    # EspoCRM Integration (open-source CRM system of record)
+    espocrm_site_url: str = ""
+    espocrm_api_key: str = ""
+    espocrm_timeout_seconds: float = 10.0
 
     @property
     def clean_google_drive_credentials_json(self) -> str:

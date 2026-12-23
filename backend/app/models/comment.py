@@ -6,13 +6,15 @@ Stores comments and replies on submissions.
 from datetime import datetime
 from typing import Optional, List
 
-from beanie import Document, Indexed
+from beanie import Indexed
+
+from app.models.base import BaseDocument
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.time import utc_now
 
 
-class Comment(Document):
+class Comment(BaseDocument):
     """
     Comment document stored in MongoDB.
     Comments can be on submissions or replies to other comments.

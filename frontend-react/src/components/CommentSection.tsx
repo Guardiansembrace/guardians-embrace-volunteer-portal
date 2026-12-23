@@ -3,7 +3,8 @@ import { api } from '../lib/api';
 import type { Comment } from '../lib/api';
 import { Button } from './ui';
 import { Send, MessageCircle, Reply, Clock } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
+import { format } from 'date-fns';
+import { parseServerTime } from '../lib/serverTime';
 
 interface CommentSectionProps {
     submissionId: string;
@@ -210,7 +211,7 @@ function CommentBubble({
                 </div>
                 <span style={{ fontSize: '0.65rem', color: 'var(--color-text-muted)', display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
                     <Clock size={10} />
-                    {format(parseISO(comment.created_at), 'MMM d, h:mm a')}
+                    {format(parseServerTime(comment.created_at), 'MMM d, h:mm a')}
                 </span>
             </div>
             <p style={{ margin: 0, fontSize: '0.85rem', lineHeight: 1.4 }}>{comment.content}</p>

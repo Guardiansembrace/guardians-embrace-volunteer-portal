@@ -25,7 +25,10 @@ $identity = Get-AwsCallerIdentity -Region $Region
 $names = Get-DeploymentNames -ProjectSlug $ProjectSlug -EnvironmentName $EnvironmentName -AccountId $identity.Account -Region $Region
 $existingOutputs = Load-JsonFile $names.OutputsPath
 
-$requiredKeys = @('MONGODB_DATABASE', 'JWT_SECRET', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET')
+# FIELD_ENCRYPTION_KEY is required: without it app/core/crypto.py derives the key
+# from JWT_SECRET, so rotating the JWT secret would permanently orphan every
+# encrypted bank routing/account number already stored.
+$requiredKeys = @('MONGODB_DATABASE', 'JWT_SECRET', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'FIELD_ENCRYPTION_KEY')
 foreach ($key in $requiredKeys) {
     if (-not $backendEnv.ContainsKey($key) -or [string]::IsNullOrWhiteSpace($backendEnv[$key])) {
         throw "$backendEnvLabel is missing required key: $key"
@@ -175,6 +178,7 @@ $lambdaEnvPath = Join-Path $repoRoot '.deployment\aws\lambda-environment.json'
         GOOGLE_CLIENT_ID                  = $backendEnv['GOOGLE_CLIENT_ID']
         GOOGLE_CLIENT_SECRET              = $backendEnv['GOOGLE_CLIENT_SECRET']
         JWT_SECRET                        = $backendEnv['JWT_SECRET']
+        FIELD_ENCRYPTION_KEY              = $backendEnv['FIELD_ENCRYPTION_KEY']
         JWT_ALGORITHM                     = if ($backendEnv.ContainsKey('JWT_ALGORITHM')) { $backendEnv['JWT_ALGORITHM'] } else { 'HS256' }
         JWT_EXPIRE_MINUTES                = if ($backendEnv.ContainsKey('JWT_EXPIRE_MINUTES')) { $backendEnv['JWT_EXPIRE_MINUTES'] } else { '10080' }
         ADMIN_EMAILS                      = if ($backendEnv.ContainsKey('ADMIN_EMAILS')) { $backendEnv['ADMIN_EMAILS'] } else { '' }

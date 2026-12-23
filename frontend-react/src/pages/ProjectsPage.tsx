@@ -3,10 +3,10 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import type { Project, ProjectUserSummary, User, ProjectCreate } from '../lib/api';
 import { Navbar, Footer } from '../components/Layout';
-import { Button, EmptyState, GuidancePanel, Input, LoadingSpinner, Textarea } from '../components/ui';
+import { Button, EmptyState, Input, LoadingSpinner, Textarea, GuidancePanel } from '../components/ui';
 import { Logo } from '../components/Logo';
 import { useAuth } from '../lib/useAuth';
-import { Search, Mail, Plus, Users, X, Filter, Edit2, Trash2, Upload, Image as ImageIcon } from 'lucide-react';
+import { Search, Mail, Plus, Users, X, Filter, Edit2, Trash2, Upload, Image as ImageIcon, LayoutGrid, Grid2x2, List, ArrowRight, Layers, ChevronDown, ChevronRight } from 'lucide-react';
 import {
     buildProjectTeamMembers,
     type RoleTagValue,
@@ -16,6 +16,30 @@ import {
     isRoleTag,
     normalizeProjectTags,
 } from '../lib/projectAccess';
+
+type ProjectViewMode = 'grid' | 'compact' | 'list';
+type ProjectSortKey = 'updated' | 'name' | 'status' | 'team';
+
+const PROJECT_SORT_OPTIONS: { value: ProjectSortKey; label: string }[] = [
+    { value: 'updated', label: 'Recently updated' },
+    { value: 'name', label: 'Name (A–Z)' },
+    { value: 'status', label: 'Status' },
+    { value: 'team', label: 'Team size' },
+];
+
+const PROJECT_STATUS_ORDER: Record<Project['status'], number> = {
+    active: 0,
+    planned: 1,
+    on_hold: 2,
+    completed: 3,
+};
+
+const PROJECT_STATUS_GROUPS: { value: Project['status']; label: string }[] = [
+    { value: 'active', label: 'Active' },
+    { value: 'planned', label: 'Planned' },
+    { value: 'on_hold', label: 'On hold' },
+    { value: 'completed', label: 'Completed' },
+];
 
 const ROLE_TAG_OPTIONS: Array<{ value: RoleTagValue; label: string; description: string }> = [
     { value: 'volunteer', label: 'Volunteer', description: 'Visible volunteer tag' },
@@ -32,6 +56,40 @@ export default function ProjectsPage() {
     const [isLoading, setIsLoading] = useState(true);
     const [filterStatus, setFilterStatus] = useState<string>('all');
     const [searchQuery, setSearchQuery] = useState('');
+    const [viewMode, setViewMode] = useState<ProjectViewMode>(() => {
+        const saved = typeof window !== 'undefined' ? window.localStorage.getItem('projectsViewMode') : null;
+        return saved === 'list' || saved === 'compact' ? saved : 'grid';
+    });
+    const changeViewMode = (mode: ProjectViewMode) => {
+        setViewMode(mode);
+        try { window.localStorage.setItem('projectsViewMode', mode); } catch { /* ignore */ }
+    };
+    const [sortBy, setSortBy] = useState<ProjectSortKey>(() => {
+        const saved = typeof window !== 'undefined' ? window.localStorage.getItem('projectsSortBy') : null;
+        return saved === 'name' || saved === 'status' || saved === 'team' ? saved : 'updated';
+    });
+    const changeSortBy = (key: ProjectSortKey) => {
+        setSortBy(key);
+        try { window.localStorage.setItem('projectsSortBy', key); } catch { /* ignore */ }
+    };
+    const [groupByStatus, setGroupByStatus] = useState<boolean>(() => (
+        typeof window !== 'undefined' && window.localStorage.getItem('projectsGroupByStatus') === 'true'
+    ));
+    const toggleGroupByStatus = () => {
+        setGroupByStatus((value) => {
+            const next = !value;
+            try { window.localStorage.setItem('projectsGroupByStatus', String(next)); } catch { /* ignore */ }
+            return next;
+        });
+    };
+    const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+    const toggleGroupCollapsed = (status: string) => {
+        setCollapsedGroups((prev) => {
+            const next = new Set(prev);
+            if (next.has(status)) next.delete(status); else next.add(status);
+            return next;
+        });
+    };
     const [successMessage, setSuccessMessage] = useState('');
 
     // Create/Edit Modal State
@@ -192,6 +250,53 @@ export default function ProjectsPage() {
         return matchesStatus && matchesSearch;
     });
 
+    const sortedProjects = [...filteredProjects].sort((a, b) => {
+        switch (sortBy) {
+            case 'name':
+                return a.name.localeCompare(b.name);
+            case 'status':
+                return (PROJECT_STATUS_ORDER[a.status] - PROJECT_STATUS_ORDER[b.status]) || a.name.localeCompare(b.name);
+            case 'team':
+                return (buildProjectTeamMembers(b).length - buildProjectTeamMembers(a).length) || a.name.localeCompare(b.name);
+            case 'updated':
+            default:
+                return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+        }
+    });
+
+    const renderProjectCard = (project: Project) => (
+        <ProjectCard
+            key={project.id}
+            project={project}
+            isAdmin={canManageOperations}
+            onOpen={() => navigate(`/projects/${project.id}`)}
+            onEdit={() => openEditModal(project)}
+            onDelete={() => handleDeleteProject(project.id)}
+        />
+    );
+
+    const renderCompactCard = (project: Project) => (
+        <ProjectCompactCard
+            key={project.id}
+            project={project}
+            isAdmin={canManageOperations}
+            onOpen={() => navigate(`/projects/${project.id}`)}
+            onEdit={() => openEditModal(project)}
+            onDelete={() => handleDeleteProject(project.id)}
+        />
+    );
+
+    const renderProjectRow = (project: Project) => (
+        <ProjectListRow
+            key={project.id}
+            project={project}
+            isAdmin={canManageOperations}
+            onOpen={() => navigate(`/projects/${project.id}`)}
+            onEdit={() => openEditModal(project)}
+            onDelete={() => handleDeleteProject(project.id)}
+        />
+    );
+
     const selectedRoleTags = getRoleTags(projectForm.tags);
     const existingNonRoleTags = getNonRoleTags(projectForm.tags);
 
@@ -200,10 +305,10 @@ export default function ProjectsPage() {
             <Navbar />
             <main id="main-content" className="main-content">
                 <div className="container">
-                    <div className="flex-between" style={{ marginBottom: '2rem' }}>
+                    <div className="flex-between" style={{ marginBottom: '0.5rem' }}>
                         <div>
-                            <h1 style={{ fontSize: '2.5rem', fontWeight: 800, margin: '0 0 0.5rem 0', color: 'var(--color-text-primary)' }}>Our Projects</h1>
-                            <p style={{ color: 'var(--color-text-muted)', margin: 0, fontSize: '1.1rem' }}>Explore the initiatives our team is working on to make a difference.</p>
+                            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0 0 0.25rem 0', color: 'var(--color-text-primary)', letterSpacing: '-0.02em' }}>Our Projects</h1>
+                            <p style={{ color: 'var(--color-text-muted)', margin: 0, fontSize: '0.9rem' }}>Explore the initiatives our team is working on to make a difference.</p>
                         </div>
                         {canCreateProjects && (
                             <Button onClick={openCreateModal}>
@@ -212,9 +317,9 @@ export default function ProjectsPage() {
                             </Button>
                         )}
                     </div>
-
+                    
                     <GuidancePanel
-                        title="How To Use Project Boards"
+                        title="Help & Guidelines"
                         description="This page helps volunteers find the right place to contribute before they open an individual board."
                         items={[
                             'Use search and status filters first when you know the type of project or stage you want to help with.',
@@ -222,9 +327,9 @@ export default function ProjectsPage() {
                             'Create a new project only when the work needs its own board, members, and request flow instead of fitting inside an existing project.',
                             'Tags help people scan which audiences, roles, or themes a project is meant for.',
                         ]}
-                        icon={<Users size={18} />}
+                        icon={<Filter size={16} />}
                         tone="slate"
-                        style={{ marginBottom: '1.5rem' }}
+                        style={{ marginBottom: '0.5rem' }}
                     />
 
                     {successMessage && (
@@ -235,7 +340,7 @@ export default function ProjectsPage() {
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
                                 gap: '1rem',
-                                marginBottom: '1.5rem',
+                                marginBottom: '0.5rem',
                                 padding: '0.9rem 1rem',
                                 borderRadius: '0.9rem',
                                 background: '#f0fdf4',
@@ -267,26 +372,67 @@ export default function ProjectsPage() {
                     )}
 
                     {/* Filters */}
-                    <div className="card" style={{ display: 'flex', gap: '1rem', alignItems: 'center', marginBottom: '2rem', padding: '1rem', flexWrap: 'wrap' }}>
+                    <div className="card" style={{ display: 'flex', gap: '1rem', alignItems: 'center', marginBottom: '1rem', padding: '0.5rem 1rem', flexWrap: 'wrap' }}>
                         <div style={{ position: 'relative', flex: 1, minWidth: '250px' }}>
                             <Search style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-muted)' }} size={18} />
                             <input
                                 type="text"
                                 placeholder="Search projects..."
-                                style={{ width: '100%', padding: '0.5rem 1rem 0.5rem 2.5rem', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', outline: 'none' }}
+                                style={{ width: '100%', padding: '0.35rem 1rem 0.35rem 2.2rem', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', outline: 'none', fontSize: '0.85rem' }}
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                             />
                         </div>
+                        <div style={{ display: 'flex', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', overflow: 'hidden', flexShrink: 0 }}>
+                            {([
+                                { mode: 'grid' as const, label: 'Grid view', icon: <LayoutGrid size={16} /> },
+                                { mode: 'compact' as const, label: 'Compact grid', icon: <Grid2x2 size={16} /> },
+                                { mode: 'list' as const, label: 'List view', icon: <List size={16} /> },
+                            ]).map(({ mode, label, icon }) => (
+                                <button
+                                    key={mode}
+                                    type="button"
+                                    onClick={() => changeViewMode(mode)}
+                                    title={label}
+                                    aria-label={label}
+                                    aria-pressed={viewMode === mode}
+                                    style={{ padding: '0.4rem 0.6rem', background: viewMode === mode ? 'var(--color-dark-bg)' : 'transparent', color: viewMode === mode ? 'var(--color-primary-gold)' : 'var(--color-text-secondary)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                                >
+                                    {icon}
+                                </button>
+                            ))}
+                        </div>
+                        <select
+                            value={sortBy}
+                            onChange={(e) => changeSortBy(e.target.value as ProjectSortKey)}
+                            aria-label="Sort projects"
+                            title="Sort projects"
+                            style={{ padding: '0.4rem 0.6rem', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', fontSize: '0.8rem', background: 'white', cursor: 'pointer', color: 'var(--color-text-secondary)', flexShrink: 0 }}
+                        >
+                            {PROJECT_SORT_OPTIONS.map((option) => (
+                                <option key={option.value} value={option.value}>Sort: {option.label}</option>
+                            ))}
+                        </select>
+                        {viewMode === 'list' && (
+                            <button
+                                type="button"
+                                onClick={toggleGroupByStatus}
+                                aria-pressed={groupByStatus}
+                                title="Group by status"
+                                style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.4rem 0.7rem', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0, background: groupByStatus ? 'var(--color-dark-bg)' : 'white', color: groupByStatus ? 'var(--color-primary-gold)' : 'var(--color-text-secondary)' }}
+                            >
+                                <Layers size={15} /> Group
+                            </button>
+                        )}
                         <div className="filter-scroll-container" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '0.25rem', width: '100%' }}>
                             {['all', 'active', 'completed', 'on_hold', 'planned'].map(status => (
                                 <button
                                     key={status}
                                     onClick={() => setFilterStatus(status)}
                                     style={{
-                                        padding: '0.4rem 0.85rem',
+                                        padding: '0.25rem 0.65rem',
                                         borderRadius: '999px',
-                                        fontSize: '0.8rem',
+                                        fontSize: '0.75rem',
                                         fontWeight: 600,
                                         border: 'none',
                                         cursor: 'pointer',
@@ -307,19 +453,54 @@ export default function ProjectsPage() {
                         <div className="flex justify-center py-20" style={{ display: 'flex', justifyContent: 'center', padding: '5rem 0' }}>
                             <LoadingSpinner size={40} />
                         </div>
-                    ) : filteredProjects.length > 0 ? (
-                        <div className="projects-grid">
-                            {filteredProjects.map(project => (
-                                <ProjectCard
-                                    key={project.id}
-                                    project={project}
-                                    isAdmin={canManageOperations}
-                                    onOpen={() => navigate(`/projects/${project.id}`)}
-                                    onEdit={() => openEditModal(project)}
-                                    onDelete={() => handleDeleteProject(project.id)}
-                                />
-                            ))}
-                        </div>
+                    ) : sortedProjects.length > 0 ? (
+                        viewMode === 'grid' ? (
+                            <div className="projects-grid">
+                                {sortedProjects.map(renderProjectCard)}
+                            </div>
+                        ) : viewMode === 'compact' ? (
+                            <div className="projects-grid">
+                                {sortedProjects.map(renderCompactCard)}
+                            </div>
+                        ) : groupByStatus ? (
+                            <div>
+                                {PROJECT_STATUS_GROUPS.map((group) => {
+                                    const groupProjects = sortedProjects.filter((p) => p.status === group.value);
+                                    if (groupProjects.length === 0) return null;
+                                    const collapsed = collapsedGroups.has(group.value);
+                                    return (
+                                        <div key={group.value} className="project-group">
+                                            <div
+                                                className="project-group-header"
+                                                role="button"
+                                                tabIndex={0}
+                                                aria-expanded={!collapsed}
+                                                onClick={() => toggleGroupCollapsed(group.value)}
+                                                onKeyDown={(event) => {
+                                                    if (event.key === 'Enter' || event.key === ' ') {
+                                                        event.preventDefault();
+                                                        toggleGroupCollapsed(group.value);
+                                                    }
+                                                }}
+                                            >
+                                                {collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+                                                <span className="project-group-title">{group.label}</span>
+                                                <span className="project-group-count">{groupProjects.length}</span>
+                                            </div>
+                                            {!collapsed && (
+                                                <div className="projects-list">
+                                                    {groupProjects.map(renderProjectRow)}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        ) : (
+                            <div className="projects-list">
+                                {sortedProjects.map(renderProjectRow)}
+                            </div>
+                        )
                     ) : (
                         <EmptyState
                             icon={<Filter size={48} />}
@@ -678,7 +859,7 @@ function ProjectCard({ project, isAdmin, onOpen, onEdit, onDelete }: ProjectCard
                         <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#64748b', marginBottom: '0.45rem' }}>
                             Tags
                         </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
                             {projectTags.map((tag) => (
                                 <ProjectTagChip key={tag} tag={tag} />
                             ))}
@@ -719,6 +900,138 @@ function ProjectCard({ project, isAdmin, onOpen, onEdit, onDelete }: ProjectCard
                         Open Board
                     </Button>
                 </div>
+            </div>
+        </div>
+    );
+}
+
+function ProjectListRow({ project, isAdmin, onOpen, onEdit, onDelete }: ProjectCardProps) {
+    const projectTags = normalizeProjectTags(project.tags);
+    const teamMembers = buildProjectTeamMembers(project);
+
+    return (
+        <div
+            className="project-list-row"
+            role="button"
+            tabIndex={0}
+            onClick={onOpen}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onOpen();
+                }
+            }}
+        >
+            <div className="project-list-thumb">
+                {project.banner_image ? (
+                    <img src={project.banner_image} alt="" />
+                ) : (
+                    <Logo size={24} style={{ opacity: 0.45, filter: 'grayscale(100%)' }} />
+                )}
+            </div>
+
+            <div className="project-list-main">
+                <div className="project-list-titlerow">
+                    <h3 className="project-list-title">{project.name}</h3>
+                    <StatusBadge status={project.status} />
+                    {projectTags.slice(0, 3).map((tag) => (
+                        <ProjectTagChip key={tag} tag={tag} />
+                    ))}
+                </div>
+                {project.description && <p className="project-list-desc">{project.description}</p>}
+            </div>
+
+            <div className="project-list-meta">
+                <div className="avatar-stack hidden-mobile">
+                    {teamMembers.slice(0, 4).map((member) => (
+                        <div key={member.id} className="avatar-stack-item">
+                            <UserAvatar user={member} isLead={project.lead?.id === member.id} />
+                        </div>
+                    ))}
+                    {teamMembers.length > 4 && (
+                        <div className="avatar-more" title={teamMembers.slice(4).map(getProjectUserDisplayName).join(', ')}>
+                            +{teamMembers.length - 4}
+                        </div>
+                    )}
+                </div>
+
+                {isAdmin && (
+                    <div className="project-list-actions">
+                        <button onClick={(e) => { e.stopPropagation(); onEdit(); }} className="action-btn" title="Edit Project">
+                            <Edit2 size={15} />
+                        </button>
+                        <button onClick={(e) => { e.stopPropagation(); onDelete(); }} className="action-btn delete" title="Delete Project">
+                            <Trash2 size={15} />
+                        </button>
+                    </div>
+                )}
+
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={(event) => { event.stopPropagation(); onOpen(); }}
+                >
+                    Open <ArrowRight size={15} style={{ marginLeft: '0.25rem' }} />
+                </Button>
+            </div>
+        </div>
+    );
+}
+
+function ProjectCompactCard({ project, isAdmin, onOpen, onEdit, onDelete }: ProjectCardProps) {
+    const projectTags = normalizeProjectTags(project.tags);
+    const teamMembers = buildProjectTeamMembers(project);
+
+    return (
+        <div
+            className="project-card compact"
+            role="button"
+            tabIndex={0}
+            onClick={onOpen}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onOpen();
+                }
+            }}
+            style={{ cursor: 'pointer' }}
+        >
+            <div className="project-compact-top">
+                <h3 className="project-compact-title">{project.name}</h3>
+                <StatusBadge status={project.status} />
+                {isAdmin && (
+                    <div className="project-list-actions">
+                        <button onClick={(e) => { e.stopPropagation(); onEdit(); }} className="action-btn" title="Edit Project"><Edit2 size={14} /></button>
+                        <button onClick={(e) => { e.stopPropagation(); onDelete(); }} className="action-btn delete" title="Delete Project"><Trash2 size={14} /></button>
+                    </div>
+                )}
+            </div>
+
+            {project.description && <p className="project-description">{project.description}</p>}
+
+            {projectTags.length > 0 && (
+                <div className="project-compact-tags">
+                    {projectTags.slice(0, 4).map((tag) => (<ProjectTagChip key={tag} tag={tag} />))}
+                </div>
+            )}
+
+            <div className="project-compact-foot">
+                <div className="avatar-stack">
+                    {teamMembers.length > 0 ? (
+                        teamMembers.slice(0, 5).map((member) => (
+                            <div key={member.id} className="avatar-stack-item">
+                                <UserAvatar user={member} isLead={project.lead?.id === member.id} />
+                            </div>
+                        ))
+                    ) : (
+                        <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontStyle: 'italic' }}>No team</span>
+                    )}
+                    {teamMembers.length > 5 && (
+                        <div className="avatar-more" title={teamMembers.slice(5).map(getProjectUserDisplayName).join(', ')}>+{teamMembers.length - 5}</div>
+                    )}
+                </div>
+                <Button type="button" variant="ghost" size="sm" onClick={(event) => { event.stopPropagation(); onOpen(); }}>Open</Button>
             </div>
         </div>
     );

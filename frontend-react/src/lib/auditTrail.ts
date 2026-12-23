@@ -1,5 +1,6 @@
-import { format, formatDistanceToNowStrict, isAfter, parseISO, subDays } from 'date-fns';
+import { format, formatDistanceToNowStrict, isAfter, subDays } from 'date-fns';
 import type { AuditLogEntry } from './api';
+import { parseServerTime } from './serverTime';
 
 export type AuditArea =
     | 'authentication'
@@ -175,16 +176,16 @@ export function getAuditSearchText(log: AuditLogEntry): string {
 
 export function matchesAuditTimeFilter(log: AuditLogEntry, filter: AuditTimeFilter): boolean {
     if (filter === 'all') return true;
-    const createdAt = parseISO(log.created_at);
+    const createdAt = parseServerTime(log.created_at);
     if (filter === '24h') return isAfter(createdAt, subDays(new Date(), 1));
     if (filter === '7d') return isAfter(createdAt, subDays(new Date(), 7));
     return isAfter(createdAt, subDays(new Date(), 30));
 }
 
 export function formatAuditAbsoluteTime(value: string): string {
-    return format(parseISO(value), 'MMM d, yyyy h:mm a');
+    return format(parseServerTime(value), 'MMM d, yyyy h:mm a');
 }
 
 export function formatAuditRelativeTime(value: string): string {
-    return formatDistanceToNowStrict(parseISO(value), { addSuffix: true });
+    return formatDistanceToNowStrict(parseServerTime(value), { addSuffix: true });
 }

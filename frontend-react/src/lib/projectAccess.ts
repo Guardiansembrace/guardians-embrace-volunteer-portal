@@ -104,8 +104,8 @@ export function canEditProjectWorkItem(project: Project, workItem: ProjectWorkIt
 }
 
 export function canDeleteProjectWorkItem(project: Project, workItem: ProjectWorkItem, user: User) {
-    void workItem;
-    return canManageProjectWork(project, user);
+    return canManageProjectWork(project, user)
+        || (isProjectTeamMember(project, user) && workItem.created_by_id === user.id);
 }
 
 export function canEditProjectTags(project: Project, user: User) {

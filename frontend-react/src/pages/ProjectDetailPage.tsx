@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
     AlertCircle,
     ArrowLeft,
     Calendar,
     Flag,
+    GripVertical,
     Layers3,
     Mail,
+    Paperclip,
     Plus,
     ShieldCheck,
     Trash2,
@@ -14,19 +16,22 @@ import {
     UserPlus,
     Users,
 } from 'lucide-react';
+import { DndContext, DragOverlay, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
+import type { DragEndEvent, DragStartEvent } from '@dnd-kit/core';
+import { CSS } from '@dnd-kit/utilities';
+import ReactMarkdown from 'react-markdown';
 
 import { Navbar, Footer } from '../components/Layout';
 import { Button, EmptyState, GuidancePanel, LoadingSpinner } from '../components/ui';
 import { Logo } from '../components/Logo';
 import FileUpload from '../components/FileUpload';
 import { api } from '../lib/api';
-import type { Project, ProjectJoinRequest, ProjectUserSummary, ProjectWorkItem, ProjectWorkItemCreate, User } from '../lib/api';
+import type { ChecklistItem, Project, ProjectJoinRequest, ProjectUserSummary, ProjectWorkItem, ProjectWorkItemCreate, User } from '../lib/api';
 import {
     buildAssignableUsers,
     buildProjectTeamMembers,
     canAssignProjectWork,
     canContributeToProject,
-    canDirectlyDeleteProject,
     canDeleteProjectWorkItem,
     canEditProjectTags,
     canEditProjectWorkItem,
@@ -44,6 +49,7 @@ import {
     type RoleTagValue,
 } from '../lib/projectAccess';
 import { useAuth } from '../lib/useAuth';
+import { parseServerTime } from '../lib/serverTime';
 
 const STATUS_COLUMNS: Array<{
     value: ProjectWorkItem['status'];
@@ -67,6 +73,25 @@ const PRIORITY_OPTIONS: Array<{ value: ProjectWorkItem['priority']; label: strin
 
 const TYPE_SUGGESTIONS = ['issue', 'feature', 'task', 'research', 'content', 'design'];
 const CUSTOM_TYPE_VALUE = '__custom__';
+
+const CARD_TEMPLATES: Array<{ label: string; icon: string; fields: Partial<WorkItemFormState> }> = [
+    {
+        label: 'Bug', icon: '🐛',
+        fields: { item_type: 'issue', priority: 'high', title: '[Bug] ', description: '**Steps to reproduce:**\n1. \n\n**Expected behavior:**\n\n**Actual behavior:**' },
+    },
+    {
+        label: 'Feature', icon: '✨',
+        fields: { item_type: 'feature', priority: 'medium', title: '[Feature] ', description: '**Goal:**\n\n**Acceptance criteria:**\n- [ ] ' },
+    },
+    {
+        label: 'Research', icon: '🔍',
+        fields: { item_type: 'research', priority: 'low', title: '[Research] ', description: '**Question to answer:**\n\n**Key findings:**\n' },
+    },
+    {
+        label: 'Design', icon: '🎨',
+        fields: { item_type: 'design', priority: 'medium', title: '[Design] ', description: '**Design goal:**\n\n**Constraints:**\n' },
+    },
+];
 const ROLE_TAG_OPTIONS: Array<{ value: RoleTagValue; label: string }> = [
     { value: 'volunteer', label: 'Volunteer' },
     { value: 'team_lead', label: 'Team Lead' },
@@ -81,6 +106,8 @@ type WorkItemFormState = {
     priority: ProjectWorkItem['priority'];
     assignee_ids: string[];
     due_date: string;
+    checklist: ChecklistItem[];
+    blocked_by_ids: string[];
 };
 
 const EMPTY_WORK_ITEM_FORM: WorkItemFormState = {
@@ -91,6 +118,8 @@ const EMPTY_WORK_ITEM_FORM: WorkItemFormState = {
     priority: 'medium',
     assignee_ids: [],
     due_date: '',
+    checklist: [],
+    blocked_by_ids: [],
 };
 
 function formatShortDate(value?: string) {
@@ -121,10 +150,79 @@ function getProjectLeadDisplayName(lead: Project['lead']) {
     return getProjectUserDisplayName(lead);
 }
 
+function ProjectUserAvatar({
+    user,
+    size = '2.75rem',
+}: {
+    user: Pick<ProjectUserSummary, 'name' | 'email' | 'picture' | 'invited_only'>;
+    size?: string;
+}) {
+    const initials = getProjectUserInitials(user);
+
+    return (
+        <div
+            style={{
+                width: size,
+                height: size,
+                borderRadius: '999px',
+                background: '#e2e8f0',
+                color: '#475569',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 800,
+                flexShrink: 0,
+                overflow: 'hidden',
+                position: 'relative',
+            }}
+            aria-hidden="true"
+        >
+            <span>{initials}</span>
+            {user.picture && (
+                <img
+                    src={user.picture}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    onError={(event) => {
+                        event.currentTarget.remove();
+                    }}
+                    style={{
+                        position: 'absolute',
+                        inset: 0,
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                    }}
+                />
+            )}
+        </div>
+    );
+}
+
 function getProjectRequestLabel(requestType: ProjectJoinRequest['request_type']) {
     if (requestType === 'lead') return 'Leadership Request';
     if (requestType === 'delete') return 'Delete Request';
     return 'Access Request';
+}
+
+type ProjectTabId = 'board' | 'team' | 'files' | 'requests';
+
+type ProjectTab = { id: ProjectTabId; label: string; icon: ReactNode; count?: number; danger?: boolean };
+
+type RequestTheme = {
+    accent: string;
+    badgeBg: string;
+    badgeText: string;
+};
+
+function getProjectRequestTheme(requestType: ProjectJoinRequest['request_type']): RequestTheme {
+    if (requestType === 'delete') {
+        return { accent: '#dc2626', badgeBg: '#fee2e2', badgeText: '#b91c1c' };
+    }
+    if (requestType === 'lead') {
+        return { accent: '#6366f1', badgeBg: '#eef2ff', badgeText: '#4338ca' };
+    }
+    return { accent: '#f59e0b', badgeBg: '#fef3e2', badgeText: '#b45309' };
 }
 
 function normalizeAssigneeIds(ids: string[]) {
@@ -138,32 +236,13 @@ function areAssigneeListsEqual(left: string[], right: string[]) {
         && normalizedLeft.every((value, index) => value === normalizedRight[index]);
 }
 
-function getAssigneeDisplayLabel(name: string, allNames: string[]) {
-    const firstName = name.split(' ')[0];
-    const duplicateFirstNameCount = allNames.filter((candidate) => candidate.split(' ')[0] === firstName).length;
-    return duplicateFirstNameCount > 1 ? name : firstName;
-}
-
-function formatAssigneeSummary(names: string[]) {
-    if (names.length === 0) return 'Unassigned';
-    if (names.length === 1) return getAssigneeDisplayLabel(names[0], names);
-    if (names.length === 2) return `${getAssigneeDisplayLabel(names[0], names)} & ${getAssigneeDisplayLabel(names[1], names)}`;
-    return `${getAssigneeDisplayLabel(names[0], names)} +${names.length - 1}`;
-}
 
 function isSuggestedType(itemType: string) {
     return TYPE_SUGGESTIONS.includes(itemType);
 }
 
-function getPriorityStyles(priority: ProjectWorkItem['priority']) {
-    const styles: Record<ProjectWorkItem['priority'], { background: string; color: string; border: string }> = {
-        low: { background: '#f8fafc', color: '#64748b', border: '#e2e8f0' },
-        medium: { background: '#fffbeb', color: '#b45309', border: '#fde68a' },
-        high: { background: '#fef3c7', color: '#92400e', border: '#fcd34d' },
-        urgent: { background: '#fef2f2', color: '#b91c1c', border: '#fecaca' },
-    };
-
-    return styles[priority];
+function getPriorityBorderColor(priority: ProjectWorkItem['priority']): string {
+    return { low: '#94a3b8', medium: '#3b82f6', high: '#f59e0b', urgent: '#ef4444' }[priority];
 }
 
 function getStatusStyles(status: Project['status']) {
@@ -185,6 +264,12 @@ export default function ProjectDetailPage() {
     const [project, setProject] = useState<Project | null>(null);
     const [workItems, setWorkItems] = useState<ProjectWorkItem[]>([]);
     const [joinRequests, setJoinRequests] = useState<ProjectJoinRequest[]>([]);
+    const [descExpanded, setDescExpanded] = useState(false);
+    const [searchParams, setSearchParams] = useSearchParams();
+    const [rawActiveTab, setRawActiveTab] = useState<ProjectTabId>(() => {
+        const fromUrl = searchParams.get('tab');
+        return fromUrl === 'team' || fromUrl === 'files' || fromUrl === 'requests' ? fromUrl : 'board';
+    });
     const [isLoading, setIsLoading] = useState(true);
     const [errorMessage, setErrorMessage] = useState('');
     const [showEditor, setShowEditor] = useState(false);
@@ -203,6 +288,15 @@ export default function ProjectDetailPage() {
     const [reviewingRequestId, setReviewingRequestId] = useState<string | null>(null);
     const [takingWorkItemId, setTakingWorkItemId] = useState<string | null>(null);
     const [myWorkItemHours, setMyWorkItemHours] = useState<Record<string, number>>({});
+    const [searchQuery, setSearchQuery] = useState('');
+    const [filterType, setFilterType] = useState('');
+    const [filterPriority, setFilterPriority] = useState('');
+    const [boardView, setBoardView] = useState<'board' | 'calendar'>('board');
+    const [calendarMonth, setCalendarMonth] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
+    const [descPreview, setDescPreview] = useState(false);
+    const [showMoveDropdown, setShowMoveDropdown] = useState(false);
+    const [isMoving, setIsMoving] = useState(false);
+    const [moveableProjects, setMoveableProjects] = useState<Project[]>([]);
 
     const loadData = useCallback(async () => {
         if (!projectId) {
@@ -271,7 +365,6 @@ export default function ProjectDetailPage() {
     const canRequestAccess = Boolean(project && user && canRequestProjectAccess(project, user));
     const canRequestLead = Boolean(project && user && canRequestProjectLeadership(project, user));
     const canRequestDelete = Boolean(project && user && canRequestProjectDeletion(project, user));
-    const canDirectlyDelete = Boolean(user && canDirectlyDeleteProject(user));
     const latestAccessRequest = getLatestJoinRequest(joinRequests, 'access');
     const latestLeadRequest = getLatestJoinRequest(joinRequests, 'lead');
     const latestDeleteRequest = getLatestJoinRequest(joinRequests, 'delete');
@@ -284,9 +377,18 @@ export default function ProjectDetailPage() {
         ? joinRequests.filter((joinRequest) => joinRequest.status === 'pending')
         : [];
 
+    const uniqueItemTypes = useMemo(() => [...new Set(workItems.map((w) => w.item_type))].sort(), [workItems]);
+
+    const filteredWorkItems = useMemo(() => workItems.filter((item) => {
+        if (searchQuery && !item.title.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+        if (filterType && item.item_type !== filterType) return false;
+        if (filterPriority && item.priority !== filterPriority) return false;
+        return true;
+    }), [workItems, searchQuery, filterType, filterPriority]);
+
     const groupedWorkItems = STATUS_COLUMNS.map((column) => ({
         ...column,
-        items: workItems.filter((workItem) => workItem.status === column.value),
+        items: filteredWorkItems.filter((workItem) => workItem.status === column.value),
     }));
     const projectBoardGuidelines = [
         canRequestAccess
@@ -299,7 +401,6 @@ export default function ProjectDetailPage() {
             : canContribute
                 ? 'Use Take Work or Join Work when you want to add yourself to an open item or collaborate with an existing assignee.'
                 : 'Project members use this board to coordinate assignments, due dates, and shared progress.',
-        'Mark work as Blocked when it is waiting on a decision, approval, missing access, or missing information.',
     ];
 
     const openCreateModal = () => {
@@ -324,6 +425,8 @@ export default function ProjectDetailPage() {
             priority: workItem.priority,
             assignee_ids: getWorkItemAssigneeIds(workItem),
             due_date: formatInputDate(workItem.due_date),
+            checklist: workItem.checklist ?? [],
+            blocked_by_ids: workItem.blocked_by_ids ?? [],
         });
         setShowEditor(true);
     };
@@ -332,6 +435,7 @@ export default function ProjectDetailPage() {
         setShowEditor(false);
         setEditingWorkItem(null);
         setWorkItemForm(EMPTY_WORK_ITEM_FORM);
+        setShowMoveDropdown(false);
     };
 
     const openTagEditor = () => {
@@ -437,6 +541,15 @@ export default function ProjectDetailPage() {
     ) => {
         if (!projectId) return;
 
+        const reviewedJoinRequest = joinRequests.find((request) => request.id === joinRequestId);
+        if (
+            nextStatus === 'approved'
+            && reviewedJoinRequest?.request_type === 'delete'
+            && !window.confirm('Approving this deletes the entire project and all of its work items. This cannot be undone. Continue?')
+        ) {
+            return;
+        }
+
         setReviewingRequestId(joinRequestId);
         try {
             const reviewedRequest = await api.reviewProjectJoinRequest(projectId, joinRequestId, nextStatus);
@@ -469,6 +582,8 @@ export default function ProjectDetailPage() {
                 status: workItemForm.status,
                 priority: workItemForm.priority,
                 due_date: workItemForm.due_date || null,
+                checklist: workItemForm.checklist,
+                blocked_by_ids: workItemForm.blocked_by_ids.length > 0 ? workItemForm.blocked_by_ids : null,
             };
             const nextAssigneeIds = normalizeAssigneeIds(workItemForm.assignee_ids);
             const currentAssigneeIds = editingWorkItem ? getWorkItemAssigneeIds(editingWorkItem) : [];
@@ -506,6 +621,91 @@ export default function ProjectDetailPage() {
             window.alert(error instanceof Error ? error.message : 'Failed to delete work item.');
         }
     };
+
+    const handleQuickAddWorkItem = useCallback(async (status: ProjectWorkItem['status'], title: string) => {
+        if (!projectId || !user) return;
+        const newItem = await api.createProjectWorkItem(projectId, {
+            title,
+            description: null,
+            item_type: 'task',
+            status,
+            priority: 'medium',
+            assignee_ids: canManageWork ? [] : [user.id],
+        });
+        setWorkItems((prev) => [newItem, ...prev]);
+    }, [projectId, user, canManageWork]);
+
+    const [draggingId, setDraggingId] = useState<string | null>(null);
+    const dndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+
+    const handleDragStart = useCallback((event: DragStartEvent) => {
+        setDraggingId(event.active.id as string);
+    }, []);
+
+    const handleDragEnd = useCallback(async (event: DragEndEvent) => {
+        setDraggingId(null);
+        const { active, over } = event;
+        if (!over || !projectId) return;
+        const itemId = active.id as string;
+        const newStatus = over.id as ProjectWorkItem['status'];
+        const item = workItems.find((w) => w.id === itemId);
+        if (!item || item.status === newStatus) return;
+        const prevStatus = item.status;
+        setWorkItems((prev) => prev.map((w) => w.id === itemId ? { ...w, status: newStatus } : w));
+        try {
+            await api.updateProjectWorkItem(projectId, itemId, { status: newStatus });
+        } catch {
+            setWorkItems((prev) => prev.map((w) => w.id === itemId ? { ...w, status: prevStatus } : w));
+        }
+    }, [workItems, projectId]);
+
+    const handleToggleWatch = useCallback(async () => {
+        if (!projectId || !editingWorkItem || !user) return;
+        const isWatching = editingWorkItem.watcher_ids.includes(user.id);
+        const updated = { ...editingWorkItem, watcher_ids: isWatching
+            ? editingWorkItem.watcher_ids.filter((id) => id !== user.id)
+            : [...editingWorkItem.watcher_ids, user.id],
+        };
+        setEditingWorkItem(updated);
+        setWorkItems((prev) => prev.map((w) => w.id === editingWorkItem.id ? updated : w));
+        try {
+            const fresh = isWatching
+                ? await api.unwatchWorkItem(projectId, editingWorkItem.id)
+                : await api.watchWorkItem(projectId, editingWorkItem.id);
+            setEditingWorkItem(fresh);
+            setWorkItems((prev) => prev.map((w) => w.id === fresh.id ? fresh : w));
+        } catch {
+            setEditingWorkItem(editingWorkItem);
+            setWorkItems((prev) => prev.map((w) => w.id === editingWorkItem.id ? editingWorkItem : w));
+        }
+    }, [editingWorkItem, projectId, user]);
+
+    const handleOpenMoveDropdown = useCallback(async () => {
+        if (moveableProjects.length === 0) {
+            try {
+                const all = await api.getProjects();
+                setMoveableProjects(all.filter((p) => p.id !== projectId));
+            } catch {
+                setMoveableProjects([]);
+            }
+        }
+        setShowMoveDropdown((v) => !v);
+    }, [moveableProjects.length, projectId]);
+
+    const handleMoveWorkItem = useCallback(async (targetProjectId: string) => {
+        if (!projectId || !editingWorkItem) return;
+        setIsMoving(true);
+        setShowMoveDropdown(false);
+        try {
+            await api.moveWorkItem(projectId, editingWorkItem.id, targetProjectId);
+            closeEditor();
+            await loadData();
+        } catch (error) {
+            window.alert(error instanceof Error ? error.message : 'Failed to move work item.');
+        } finally {
+            setIsMoving(false);
+        }
+    }, [projectId, editingWorkItem, loadData]);
 
     const handleTakeWorkItem = async (workItem: ProjectWorkItem) => {
         if (!projectId || !user) return;
@@ -568,6 +768,33 @@ export default function ProjectDetailPage() {
     }
 
     const projectStatus = getStatusStyles(project.status);
+    const canEditOpenWorkItem = Boolean(editingWorkItem && user && canEditProjectWorkItem(project, editingWorkItem, user));
+    const isWorkItemReadOnly = Boolean(editingWorkItem && !canEditOpenWorkItem);
+
+    const projectTabs: ProjectTab[] = [
+        { id: 'board', label: 'Board', icon: <Layers3 size={15} /> },
+        { id: 'team', label: 'Team', icon: <Users size={15} />, count: projectTeam.length },
+    ];
+    if (canContribute) {
+        projectTabs.push({ id: 'files', label: 'Files', icon: <Paperclip size={15} /> });
+    }
+    if (canManageWork) {
+        projectTabs.push({ id: 'requests', label: 'Requests', icon: <UserPlus size={15} />, count: pendingProjectRequests.length, danger: pendingProjectRequests.length > 0 });
+    }
+
+    // Fall back to Board if the URL points at a tab this user can't see.
+    const activeTab: ProjectTabId = projectTabs.some((tab) => tab.id === rawActiveTab) ? rawActiveTab : 'board';
+    const selectTab = (id: ProjectTabId) => {
+        setRawActiveTab(id);
+        setSearchParams((params) => {
+            if (id === 'board') {
+                params.delete('tab');
+            } else {
+                params.set('tab', id);
+            }
+            return params;
+        }, { replace: true });
+    };
 
     return (
         <div className="page-wrapper" style={{ background: 'var(--color-bg-primary)', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -649,12 +876,28 @@ export default function ProjectDetailPage() {
                                         )}
                                     </div>
                                     
-                                    <h1 style={{ margin: '0 0 0.5rem 0', fontSize: '2.5rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em', lineHeight: 1.1 }}>
+                                    <h1 style={{ margin: '0 0 0.5rem 0', fontSize: 'clamp(1.6rem, 1.1rem + 1.6vw, 2.1rem)', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em', lineHeight: 1.12 }}>
                                         {project.name}
                                     </h1>
-                                    <p style={{ margin: 0, fontSize: '1.05rem', color: '#64748b', maxWidth: '800px', lineHeight: 1.5 }}>
-                                        {project.description}
-                                    </p>
+                                    {project.description && (
+                                        <div style={{ maxWidth: '760px' }}>
+                                            <p style={{
+                                                margin: 0, fontSize: '0.98rem', color: '#475467', lineHeight: 1.55,
+                                                ...(descExpanded ? {} : { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }),
+                                            }}>
+                                                {project.description}
+                                            </p>
+                                            {project.description.length > 200 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDescExpanded((value) => !value)}
+                                                    style={{ marginTop: '0.3rem', background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: '#4f46e5', fontWeight: 600, fontSize: '0.85rem' }}
+                                                >
+                                                    {descExpanded ? 'Show less' : 'Show more'}
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
                                     
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', marginTop: '1rem', fontSize: '0.85rem', color: '#64748b', fontWeight: 500 }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }} title="Visibility">
@@ -738,6 +981,24 @@ export default function ProjectDetailPage() {
                                         Your previous deletion request was declined. You can send another.
                                     </div>
                                 )}
+
+                                <div style={{ display: 'flex', alignItems: 'stretch', background: '#ffffff', border: '1px solid #edeff3', borderRadius: '14px', padding: '0.5rem 0.25rem', boxShadow: '0 1px 2px rgba(16,24,40,0.04)', marginTop: '0.3rem' }}>
+                                    {[
+                                        { label: 'Team', value: projectTeam.length, accent: '#475467' },
+                                        { label: 'Work items', value: workItems.length, accent: '#475467' },
+                                        ...(canManageWork && pendingProjectRequests.length > 0
+                                            ? [{ label: 'Requests', value: pendingProjectRequests.length, accent: '#b42318' }]
+                                            : []),
+                                    ].map((stat, index) => (
+                                        <div key={stat.label} style={{ display: 'flex', alignItems: 'center' }}>
+                                            {index > 0 && <div style={{ width: '1px', alignSelf: 'stretch', background: '#eef0f4', margin: '0.15rem 0' }} />}
+                                            <div style={{ padding: '0.25rem 1rem', textAlign: 'center' }}>
+                                                <div style={{ fontSize: '1.35rem', fontWeight: 800, lineHeight: 1.1, color: stat.accent }}>{stat.value}</div>
+                                                <div style={{ fontSize: '0.72rem', fontWeight: 600, color: '#98a2b3', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>{stat.label}</div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -751,16 +1012,39 @@ export default function ProjectDetailPage() {
                         </div>
                     )}
 
-                    <GuidancePanel
-                        title="How This Project Board Works"
-                        description="These short rules help volunteers understand what they can do from the board based on their current access."
-                        items={projectBoardGuidelines}
-                        icon={<Layers3 size={18} />}
-                        tone="slate"
-                        style={{ marginBottom: '2rem' }}
-                    />
+                    <div style={{ display: 'flex', gap: '0.25rem', borderBottom: '1px solid #e5e7eb', marginBottom: '1.75rem', overflowX: 'auto' }}>
+                        {projectTabs.map((tab) => {
+                            const active = activeTab === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => selectTab(tab.id)}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.7rem 1rem', background: 'none', border: 'none', borderBottom: `2px solid ${active ? '#4f46e5' : 'transparent'}`, marginBottom: '-1px', color: active ? '#4f46e5' : '#667085', fontWeight: active ? 700 : 600, fontSize: '0.9rem', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' }}
+                                >
+                                    {tab.icon}
+                                    {tab.label}
+                                    {typeof tab.count === 'number' && tab.count > 0 && (
+                                        <span style={{ background: tab.danger ? '#fee2e2' : '#eef2ff', color: tab.danger ? '#b42318' : '#4f46e5', borderRadius: '999px', padding: '0.05rem 0.45rem', fontSize: '0.72rem', fontWeight: 700 }}>{tab.count}</span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
 
-                    <div style={{ marginBottom: '2rem', background: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', padding: '1.5rem', boxShadow: '0 4px 15px rgba(15, 23, 42, 0.04)' }}>
+                    {activeTab === 'board' && (
+                        <GuidancePanel
+                            title="How This Project Board Works"
+                            description="These short rules help volunteers understand what they can do from the board based on their current access."
+                            items={projectBoardGuidelines}
+                            icon={<Layers3 size={18} />}
+                            tone="slate"
+                            style={{ marginBottom: '2rem' }}
+                        />
+                    )}
+
+                    {activeTab === 'team' && (
+                    <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', padding: '1.5rem', boxShadow: '0 4px 15px rgba(15, 23, 42, 0.04)', marginBottom: '2rem' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
                             <div>
                                 <h3 style={{ margin: '0 0 0.35rem 0', fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>Project Team</h3>
@@ -778,7 +1062,6 @@ export default function ProjectDetailPage() {
                                 {projectTeam.map((member) => {
                                     const isLead = project.lead?.id === member.id;
                                     const displayName = getProjectUserDisplayName(member);
-                                    const initials = getProjectUserInitials(member);
 
                                     return (
                                         <div
@@ -791,17 +1074,7 @@ export default function ProjectDetailPage() {
                                             }}
                                         >
                                             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
-                                                {member.picture ? (
-                                                    <img
-                                                        src={member.picture}
-                                                        alt=""
-                                                        style={{ width: '2.75rem', height: '2.75rem', borderRadius: '999px', objectFit: 'cover', flexShrink: 0, background: '#e2e8f0' }}
-                                                    />
-                                                ) : (
-                                                    <div style={{ width: '2.75rem', height: '2.75rem', borderRadius: '999px', background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, color: '#475569', flexShrink: 0 }}>
-                                                        {initials}
-                                                    </div>
-                                                )}
+                                                <ProjectUserAvatar user={member} />
 
                                                 <div style={{ minWidth: 0, flex: 1 }}>
                                                     <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.45rem', marginBottom: '0.45rem' }}>
@@ -848,9 +1121,10 @@ export default function ProjectDetailPage() {
                             </p>
                         )}
                     </div>
+                    )}
 
-                    {canContribute && (
-                        <div style={{ marginBottom: '2rem', background: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', padding: '1.5rem', boxShadow: '0 4px 15px rgba(15, 23, 42, 0.04)' }}>
+                    {activeTab === 'files' && canContribute && (
+                        <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', padding: '1.5rem', boxShadow: '0 4px 15px rgba(15, 23, 42, 0.04)', marginBottom: '2rem' }}>
                             <div style={{ marginBottom: '1rem' }}>
                                 <h3 style={{ margin: '0 0 0.35rem 0', fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>Project Files</h3>
                                 <p style={{ margin: 0, color: '#64748b', fontSize: '0.92rem' }}>
@@ -866,9 +1140,9 @@ export default function ProjectDetailPage() {
                         </div>
                     )}
 
-                    {/* Join / Access Management Sections */}
-                    {(canRequestAccess || canRequestLead || (canManageWork && pendingProjectRequests.length > 0)) && (
-                        <div style={{ marginBottom: '2.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                    {/* Access request CTAs (shown on the Board tab for non-members) */}
+                    {activeTab === 'board' && (canRequestAccess || canRequestLead) && (
+                        <div style={{ marginBottom: '2rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                             {canRequestAccess && (
                                 <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #fde68a', padding: '1.5rem', boxShadow: '0 4px 15px rgba(212, 175, 55, 0.05)', position: 'relative', overflow: 'hidden' }}>
                                     <div style={{ position: 'absolute', top: 0, left: 0, bottom: 0, width: '4px', background: 'var(--color-primary-gold)' }} />
@@ -958,121 +1232,285 @@ export default function ProjectDetailPage() {
                                     )}
                                 </div>
                             )}
+                        </div>
+                    )}
 
-                            {canManageWork && pendingProjectRequests.length > 0 && (
-                                <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #e0e7ff', padding: '1.5rem', boxShadow: '0 4px 15px rgba(59, 130, 246, 0.05)', position: 'relative', overflow: 'hidden' }}>
-                                    <div style={{ position: 'absolute', top: 0, left: 0, bottom: 0, width: '4px', background: '#3b82f6' }} />
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem', color: '#0f172a' }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '32px', height: '32px', borderRadius: '8px', background: '#eff6ff', color: '#1d4ed8' }}>
-                                            <UserPlus size={18} />
+                    {activeTab === 'requests' && canManageWork && pendingProjectRequests.length > 0 && (() => {
+                                const hasDeleteRequest = pendingProjectRequests.some((request) => request.request_type === 'delete');
+                                return (
+                                <div style={{ background: '#ffffff', borderRadius: '18px', border: '1px solid #edeff3', padding: '1.5rem 1.6rem', boxShadow: '0 1px 2px rgba(16,24,40,0.04), 0 12px 28px -12px rgba(16,24,40,0.10)' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1.15rem' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px', borderRadius: '10px', background: '#eef2ff', color: '#4f46e5' }}>
+                                                <UserPlus size={18} />
+                                            </div>
+                                            <div>
+                                                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>Pending Requests</h3>
+                                                <p style={{ margin: '0.1rem 0 0', fontSize: '0.8rem', color: '#98a2b3' }}>People asking to join, lead, or remove this project</p>
+                                            </div>
                                         </div>
-                                        <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>Pending Project Requests ({pendingProjectRequests.length})</h3>
+                                        <span style={{ background: '#f2f4f7', color: '#475467', padding: '0.2rem 0.65rem', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 700, flexShrink: 0 }}>
+                                            {pendingProjectRequests.length}
+                                        </span>
                                     </div>
-                                    
-                                    <div style={{ display: 'grid', gap: '0.75rem' }}>
-                                        {pendingProjectRequests.map((joinRequest) => (
-                                            <div key={joinRequest.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '1rem' }}>
-                                                <div>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                                        <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.95rem' }}>{joinRequest.user_name}</div>
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', borderRadius: '999px', padding: '0.2rem 0.6rem', background: joinRequest.request_type === 'lead' ? '#eef2ff' : joinRequest.request_type === 'delete' ? '#fef2f2' : '#fffbeb', color: joinRequest.request_type === 'lead' ? '#4338ca' : joinRequest.request_type === 'delete' ? '#dc2626' : '#b45309', fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.03em', textTransform: 'uppercase' }}>
-                                                            {getProjectRequestLabel(joinRequest.request_type)}
-                                                        </span>
-                                                    </div>
-                                                    <div style={{ color: '#64748b', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                                        {joinRequest.user_email} <span>•</span> Requested {formatShortDate(joinRequest.requested_at)}
-                                                    </div>
-                                                    {joinRequest.message && (
-                                                        <div style={{ marginTop: '0.5rem', padding: '0.5rem', background: 'white', borderRadius: '6px', border: '1px dashed #cbd5e1', color: '#475569', fontSize: '0.9rem', fontStyle: 'italic' }}>
-                                                            "{joinRequest.message}"
+
+                                    {hasDeleteRequest && (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem', padding: '0.6rem 0.8rem', borderRadius: '10px', background: '#fef6f6', border: '1px solid #fbe0e0', color: '#b42318', fontSize: '0.8rem', fontWeight: 500 }}>
+                                            <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                                            <span>Approving a <strong>delete request</strong> permanently removes this project and all of its work items. This can’t be undone.</span>
+                                        </div>
+                                    )}
+
+                                    <div style={{ display: 'grid', gap: '0.6rem' }}>
+                                        {pendingProjectRequests.map((joinRequest) => {
+                                            const theme = getProjectRequestTheme(joinRequest.request_type);
+                                            const isDelete = joinRequest.request_type === 'delete';
+                                            const isReviewing = reviewingRequestId === joinRequest.id;
+                                            return (
+                                                <div key={joinRequest.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', position: 'relative', overflow: 'hidden', background: '#ffffff', border: '1px solid #edeff3', borderRadius: '14px', padding: '0.95rem 1.1rem 0.95rem 1.25rem' }}>
+                                                    <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '3px', background: theme.accent }} aria-hidden="true" />
+                                                    <div style={{ display: 'flex', gap: '0.85rem', alignItems: 'center', minWidth: 0, flex: '1 1 260px' }}>
+                                                        <div style={{ width: '2.6rem', height: '2.6rem', borderRadius: '999px', background: theme.badgeBg, color: theme.badgeText, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.85rem', flexShrink: 0 }} aria-hidden="true">
+                                                            {getProjectUserInitials({ name: joinRequest.user_name, email: joinRequest.user_email })}
                                                         </div>
-                                                    )}
-                                                    {joinRequest.request_type === 'delete' && !canDirectlyDelete && (
-                                                        <div style={{ marginTop: '0.5rem', color: '#b45309', fontSize: '0.85rem', fontWeight: 600 }}>
-                                                            Delete requests need an operations reviewer.
+                                                        <div style={{ minWidth: 0 }}>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                                                <span style={{ fontWeight: 700, color: '#101828', fontSize: '0.95rem' }}>{joinRequest.user_name}</span>
+                                                                <span style={{ display: 'inline-flex', alignItems: 'center', borderRadius: '999px', padding: '0.18rem 0.55rem', background: theme.badgeBg, color: theme.badgeText, fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                                                                    {getProjectRequestLabel(joinRequest.request_type)}
+                                                                </span>
+                                                            </div>
+                                                            <div style={{ color: '#667085', fontSize: '0.82rem', marginTop: '0.2rem', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Mail size={13} /> {joinRequest.user_email}</span>
+                                                                <span style={{ color: '#d0d5dd' }}>•</span>
+                                                                <span>Requested {formatShortDate(joinRequest.requested_at)}</span>
+                                                            </div>
+                                                            {joinRequest.message && (
+                                                                <div style={{ marginTop: '0.55rem', padding: '0.5rem 0.7rem', background: '#f9fafb', borderRadius: '8px', borderLeft: '2px solid #e4e7ec', color: '#475467', fontSize: '0.86rem', fontStyle: 'italic', lineHeight: 1.45 }}>
+                                                                    “{joinRequest.message}”
+                                                                </div>
+                                                            )}
                                                         </div>
-                                                    )}
-                                                </div>
-                                                {joinRequest.request_type !== 'delete' || canDirectlyDelete ? (
-                                                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                                        <Button type="button" size="sm" variant="outline" onClick={() => handleReviewJoinRequest(joinRequest.id, 'declined')} disabled={reviewingRequestId === joinRequest.id} style={{ borderColor: '#fecaca', color: '#ef4444' }} className="hover:bg-red-50">
+                                                    </div>
+                                                    <div style={{ display: 'flex', gap: '0.5rem', flexShrink: 0 }}>
+                                                        <Button type="button" size="sm" variant="outline" onClick={() => handleReviewJoinRequest(joinRequest.id, 'declined')} disabled={isReviewing} style={{ borderColor: '#e4e7ec', color: '#475467' }} className="hover:bg-slate-50">
                                                             Decline
                                                         </Button>
-                                                        <Button type="button" size="sm" onClick={() => handleReviewJoinRequest(joinRequest.id, 'approved')} disabled={reviewingRequestId === joinRequest.id} style={{ background: '#3b82f6' }}>
-                                                            Approve
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            onClick={() => handleReviewJoinRequest(joinRequest.id, 'approved')}
+                                                            disabled={isReviewing}
+                                                            isLoading={isReviewing}
+                                                            style={{ background: isDelete ? '#dc2626' : '#3b82f6' }}
+                                                        >
+                                                            {isDelete ? 'Approve & Delete' : 'Approve'}
                                                         </Button>
                                                     </div>
-                                                ) : null}
-                                            </div>
-                                        ))}
+                                                </div>
+                                            );
+                                        })}
                                     </div>
                                 </div>
+                                );
+                            })()}
+
+                    {activeTab === 'requests' && canManageWork && pendingProjectRequests.length === 0 && (
+                        <EmptyState
+                            icon={<UserPlus size={36} />}
+                            title="No pending requests"
+                            description="When volunteers ask to join, lead, or remove this project, their requests will show up here for review."
+                        />
+                    )}
+
+                    {/* Search / filter bar */}
+                    {activeTab === 'board' && (
+                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem', alignItems: 'center' }}>
+                            {/* View toggle */}
+                            <div style={{ display: 'flex', border: '1px solid #e2e8f0', borderRadius: '6px', overflow: 'hidden', flexShrink: 0 }}>
+                                {(['board', 'calendar'] as const).map((v) => (
+                                    <button key={v} type="button" onClick={() => setBoardView(v)}
+                                        style={{ padding: '0.38rem 0.7rem', fontSize: '0.78rem', fontWeight: boardView === v ? 700 : 400, background: boardView === v ? '#0f172a' : 'transparent', color: boardView === v ? '#fff' : '#64748b', border: 'none', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                                        {v === 'board' ? '⬛ Board' : '📅 Calendar'}
+                                    </button>
+                                ))}
+                            </div>
+                            <div style={{ position: 'relative', flex: '1 1 180px' }}>
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Search cards…"
+                                    style={{ width: '100%', padding: '0.4rem 0.75rem 0.4rem 2rem', fontSize: '0.82rem', border: '1px solid #e2e8f0', borderRadius: '6px', outline: 'none', fontFamily: 'inherit', background: '#f8fafc', boxSizing: 'border-box' }}
+                                    onFocus={e => (e.currentTarget.style.borderColor = '#94a3b8')}
+                                    onBlur={e => (e.currentTarget.style.borderColor = '#e2e8f0')}
+                                />
+                                <span style={{ position: 'absolute', left: '0.55rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', pointerEvents: 'none', display: 'flex' }}>
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                                </span>
+                            </div>
+                            <select
+                                value={filterType}
+                                onChange={(e) => setFilterType(e.target.value)}
+                                style={{ padding: '0.4rem 0.75rem', fontSize: '0.82rem', border: '1px solid #e2e8f0', borderRadius: '6px', background: '#f8fafc', cursor: 'pointer', fontFamily: 'inherit' }}
+                            >
+                                <option value="">All types</option>
+                                {uniqueItemTypes.map((t) => <option key={t} value={t}>{formatTagLabel(t)}</option>)}
+                            </select>
+                            <select
+                                value={filterPriority}
+                                onChange={(e) => setFilterPriority(e.target.value)}
+                                style={{ padding: '0.4rem 0.75rem', fontSize: '0.82rem', border: '1px solid #e2e8f0', borderRadius: '6px', background: '#f8fafc', cursor: 'pointer', fontFamily: 'inherit' }}
+                            >
+                                <option value="">All priorities</option>
+                                {PRIORITY_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                            </select>
+                            {(searchQuery || filterType || filterPriority) && (
+                                <button
+                                    type="button"
+                                    onClick={() => { setSearchQuery(''); setFilterType(''); setFilterPriority(''); }}
+                                    style={{ padding: '0.4rem 0.65rem', fontSize: '0.78rem', border: '1px solid #e2e8f0', borderRadius: '6px', background: 'none', cursor: 'pointer', color: '#64748b' }}
+                                >
+                                    Clear
+                                </button>
                             )}
                         </div>
                     )}
 
-                    {/* Kanban Board */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', alignItems: 'start' }}>
-                        {groupedWorkItems.map((column) => (
-                            <div key={column.value} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '0.5rem', borderBottom: `2px solid ${column.accent}40` }}>
-                                    <div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                            <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: column.accent }} />
-                                            <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{column.label}</h2>
-                                        </div>
-                                        <p style={{ margin: '0.2rem 0 0 0', color: '#64748b', fontSize: '0.8rem' }}>{column.description}</p>
-                                    </div>
-                                    <span style={{ background: '#f1f5f9', color: '#475569', padding: '0.1rem 0.6rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: 700 }}>
-                                        {column.items.length}
-                                    </span>
-                                </div>
+                    {/* Calendar View */}
+                    {activeTab === 'board' && boardView === 'calendar' && (
+                        <CalendarView
+                            workItems={filteredWorkItems}
+                            month={calendarMonth}
+                            onMonthChange={setCalendarMonth}
+                            onEditItem={openEditModal}
+                        />
+                    )}
 
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', minHeight: '10rem' }}>
-                                    {column.items.length > 0 ? (
-                                        column.items.map((workItem) => (
-                                            <WorkItemCard
-                                                key={workItem.id}
-                                                workItem={workItem}
-                                                project={project}
-                                                currentUser={user}
-                                                onEdit={() => openEditModal(workItem)}
-                                                onTakeWork={() => handleTakeWorkItem(workItem)}
-                                                onDelete={() => handleDeleteWorkItem(workItem)}
-                                                isTakingWork={takingWorkItemId === workItem.id}
-                                                loggedHours={myWorkItemHours[workItem.id]}
-                                            />
-                                        ))
-                                    ) : (
-                                        <div style={{ border: '1px dashed #cbd5e1', borderRadius: '12px', padding: '2rem 1rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.9rem', background: 'rgba(255,255,255,0.4)' }}>
-                                            Empty
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
+                    {/* Kanban Board */}
+                    {activeTab === 'board' && boardView === 'board' && <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+                        <div style={{ display: 'flex', gap: '0.75rem', overflowX: 'auto', alignItems: 'flex-start', paddingBottom: '1rem' }}>
+                            {groupedWorkItems.map((column) => (
+                                <BoardColumn
+                                    key={column.value}
+                                    column={column}
+                                    project={project}
+                                    currentUser={user}
+                                    canContribute={canContribute}
+                                    draggingId={draggingId}
+                                    takingWorkItemId={takingWorkItemId}
+                                    myWorkItemHours={myWorkItemHours}
+                                    onEdit={openEditModal}
+                                    onTakeWork={handleTakeWorkItem}
+                                    onDelete={handleDeleteWorkItem}
+                                    onQuickAdd={(title) => handleQuickAddWorkItem(column.value, title)}
+                                />
+                            ))}
+                        </div>
+
+                        <DragOverlay dropAnimation={null}>
+                            {draggingId ? (() => {
+                                const item = workItems.find((w) => w.id === draggingId);
+                                return item ? (
+                                    <div style={{
+                                        background: '#ffffff',
+                                        borderRadius: '8px',
+                                        border: '1px solid #cbd5e1',
+                                        borderLeft: `3px solid ${getPriorityBorderColor(item.priority)}`,
+                                        padding: '0.55rem 0.65rem',
+                                        boxShadow: '0 8px 24px rgba(15,23,42,0.18)',
+                                        fontSize: '0.83rem',
+                                        fontWeight: 600,
+                                        color: '#0f172a',
+                                        width: '240px',
+                                        cursor: 'grabbing',
+                                        rotate: '2deg',
+                                    }}>
+                                        {item.title}
+                                    </div>
+                                ) : null;
+                            })() : null}
+                        </DragOverlay>
+                    </DndContext>}
                 </div>
             </main>
             <Footer />
 
-            {/* Editor Modal */}
+            {/* Editor Drawer */}
             {showEditor && (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', zIndex: 1000, animation: 'fadeIn 0.2s ease-out' }}>
-                    <div style={{ width: '100%', maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto', background: '#ffffff', borderRadius: '20px', padding: '2rem', boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)', animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)' }}>
+                <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.45)', zIndex: 1000 }} onClick={closeEditor}>
+                    <div style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: '440px', maxWidth: '100vw', overflowY: 'auto', overflowX: 'hidden', background: '#ffffff', boxShadow: '-8px 0 30px rgba(0,0,0,0.15)', animation: 'slideInFromRight 0.25s cubic-bezier(0.16, 1, 0.3, 1)', padding: '2rem', boxSizing: 'border-box' }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem', paddingBottom: '1rem', borderBottom: '1px solid #e2e8f0' }}>
                             <div>
-                                <h2 style={{ margin: 0, fontSize: '1.4rem', fontWeight: 800, color: '#0f172a' }}>
-                                    {editingWorkItem ? 'Edit Work Item' : 'New Work Item'}
+                                <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: '#0f172a' }}>
+                                    {editingWorkItem ? (isWorkItemReadOnly ? 'Work Item' : 'Edit Work Item') : 'New Work Item'}
                                 </h2>
                             </div>
-                            <button type="button" onClick={closeEditor} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '0.5rem', borderRadius: '50%', display: 'flex' }} className="hover:bg-slate-100 hover:text-slate-700">
-                                <Plus size={24} style={{ transform: 'rotate(45deg)' }} />
-                            </button>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                {editingWorkItem && (() => {
+                                    const isWatching = editingWorkItem.watcher_ids.includes(user?.id || '');
+                                    return (
+                                        <button
+                                            type="button"
+                                            onClick={handleToggleWatch}
+                                            title={isWatching ? 'Stop watching this card' : 'Watch — get notified when status changes'}
+                                            style={{ background: isWatching ? '#f0fdf4' : 'none', border: `1px solid ${isWatching ? '#86efac' : '#e2e8f0'}`, color: isWatching ? '#16a34a' : '#94a3b8', cursor: 'pointer', padding: '0.3rem 0.6rem', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.75rem', fontWeight: 600 }}
+                                        >
+                                            <svg width="13" height="13" viewBox="0 0 24 24" fill={isWatching ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                            {isWatching ? 'Watching' : 'Watch'}
+                                        </button>
+                                    );
+                                })()}
+                                {editingWorkItem && canManageWork && (
+                                    <div style={{ position: 'relative' }}>
+                                        <button
+                                            type="button"
+                                            onClick={handleOpenMoveDropdown}
+                                            disabled={isMoving}
+                                            title="Move to another project"
+                                            style={{ background: 'none', border: '1px solid #e2e8f0', color: '#64748b', cursor: 'pointer', padding: '0.3rem 0.6rem', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.75rem', fontWeight: 600 }}
+                                        >
+                                            ↗ Move
+                                        </button>
+                                        {showMoveDropdown && (
+                                            <div style={{ position: 'absolute', right: 0, top: '110%', background: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', boxShadow: '0 4px 16px rgba(0,0,0,0.12)', zIndex: 50, minWidth: '200px', maxHeight: '220px', overflowY: 'auto' }}>
+                                                {moveableProjects.length === 0 ? (
+                                                    <div style={{ padding: '0.75rem 1rem', fontSize: '0.82rem', color: '#94a3b8' }}>No other projects</div>
+                                                ) : moveableProjects.map((p) => (
+                                                    <button key={p.id} type="button" onClick={() => handleMoveWorkItem(p.id)}
+                                                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '0.5rem 1rem', fontSize: '0.82rem', color: '#0f172a', background: 'none', border: 'none', cursor: 'pointer', borderBottom: '1px solid #f1f5f9' }}
+                                                        onMouseOver={e => (e.currentTarget.style.background = '#f8fafc')}
+                                                        onMouseOut={e => (e.currentTarget.style.background = 'none')}
+                                                    >
+                                                        {p.name}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                                <button type="button" onClick={closeEditor} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '0.5rem', borderRadius: '50%', display: 'flex' }} className="hover:bg-slate-100 hover:text-slate-700">
+                                    <Plus size={24} style={{ transform: 'rotate(45deg)' }} />
+                                </button>
+                            </div>
                         </div>
 
-                        <form onSubmit={handleSaveWorkItem}>
-                            <div style={{ display: 'grid', gap: '1.25rem' }}>
+                        <form onSubmit={isWorkItemReadOnly ? (event) => event.preventDefault() : handleSaveWorkItem} style={{ minWidth: 0 }}>
+                            <fieldset disabled={isWorkItemReadOnly} style={{ display: 'grid', gap: '1.25rem', border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                                {!editingWorkItem && (
+                                    <div>
+                                        <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>Start from template</label>
+                                        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                            {CARD_TEMPLATES.map((template) => (
+                                                <button key={template.label} type="button"
+                                                    onClick={() => setWorkItemForm((c) => ({ ...c, ...template.fields }))}
+                                                    style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem', border: '1px solid #e2e8f0', borderRadius: '6px', cursor: 'pointer', background: '#f8fafc' }}>
+                                                    {template.icon} {template.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
                                 <div>
                                     <label htmlFor="project-work-item-title" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>Title</label>
                                     <input
@@ -1251,23 +1689,129 @@ export default function ProjectDetailPage() {
                                 </div>
 
                                 <div>
-                                    <label htmlFor="project-work-item-description" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '0.4rem' }}>Description</label>
-                                    <textarea
-                                        id="project-work-item-description"
-                                        className="form-textarea"
-                                        rows={4}
-                                        style={{ background: '#f8fafc', border: '1px solid #cbd5e1' }}
-                                        value={workItemForm.description}
-                                        onChange={(event) => setWorkItemForm((current) => ({ ...current, description: event.target.value }))}
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
+                                        <label htmlFor="project-work-item-description" style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155' }}>Description</label>
+                                        <div style={{ display: 'flex', border: '1px solid #e2e8f0', borderRadius: '5px', overflow: 'hidden' }}>
+                                            {(['Write', 'Preview'] as const).map((tab) => (
+                                                <button key={tab} type="button" onClick={() => setDescPreview(tab === 'Preview')}
+                                                    style={{ padding: '0.15rem 0.55rem', fontSize: '0.72rem', fontWeight: 600, border: 'none', cursor: 'pointer', background: (tab === 'Preview') === descPreview ? '#0f172a' : 'transparent', color: (tab === 'Preview') === descPreview ? '#fff' : '#64748b' }}>
+                                                    {tab}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    {descPreview ? (
+                                        <div style={{ minHeight: '100px', padding: '0.75rem', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', fontSize: '0.875rem', color: '#334155', lineHeight: 1.6 }}>
+                                            {workItemForm.description ? <ReactMarkdown>{workItemForm.description}</ReactMarkdown> : <span style={{ color: '#94a3b8' }}>Nothing to preview</span>}
+                                        </div>
+                                    ) : (
+                                        <textarea
+                                            id="project-work-item-description"
+                                            className="form-textarea"
+                                            rows={4}
+                                            style={{ background: '#f8fafc', border: '1px solid #cbd5e1' }}
+                                            value={workItemForm.description}
+                                            onChange={(event) => setWorkItemForm((current) => ({ ...current, description: event.target.value }))}
+                                            placeholder="Supports **markdown** formatting…"
+                                        />
+                                    )}
+                                </div>
+
+                                {/* Checklist */}
+                                <div>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                                        <label style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155' }}>
+                                            Checklist
+                                            {workItemForm.checklist.length > 0 && (
+                                                <span style={{ marginLeft: '0.5rem', fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>
+                                                    {workItemForm.checklist.filter(c => c.checked).length}/{workItemForm.checklist.length}
+                                                </span>
+                                            )}
+                                        </label>
+                                    </div>
+                                    {workItemForm.checklist.length > 0 && (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', marginBottom: '0.5rem', padding: '0.5rem', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', minWidth: 0, overflow: 'hidden', boxSizing: 'border-box' }}>
+                                            {workItemForm.checklist.map((item) => (
+                                                <div key={item.id} style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={item.checked}
+                                                        onChange={() => setWorkItemForm((current) => ({
+                                                            ...current,
+                                                            checklist: current.checklist.map((c) =>
+                                                                c.id === item.id ? { ...c, checked: !c.checked } : c
+                                                            ),
+                                                        }))}
+                                                        style={{ cursor: 'pointer', flexShrink: 0 }}
+                                                    />
+                                                    <span style={{ minWidth: 0, fontSize: '0.85rem', color: item.checked ? '#94a3b8' : '#334155', textDecoration: item.checked ? 'line-through' : 'none', overflowWrap: 'anywhere', wordBreak: 'break-word', lineHeight: 1.4 }}>
+                                                        {item.text}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setWorkItemForm((current) => ({
+                                                            ...current,
+                                                            checklist: current.checklist.filter((c) => c.id !== item.id),
+                                                        }))}
+                                                        style={{ background: 'none', border: 'none', color: '#cbd5e1', cursor: 'pointer', padding: '0.1rem', display: 'flex', borderRadius: '3px', flexShrink: 0 }}
+                                                        onMouseOver={e => (e.currentTarget.style.color = '#ef4444')}
+                                                        onMouseOut={e => (e.currentTarget.style.color = '#cbd5e1')}
+                                                    >
+                                                        <Plus size={12} style={{ transform: 'rotate(45deg)' }} />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                    <ChecklistQuickAdd
+                                        onAdd={(text) => {
+                                            const newItem: ChecklistItem = {
+                                                id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+                                                text,
+                                                checked: false,
+                                                created_at: new Date().toISOString(),
+                                            };
+                                            setWorkItemForm((current) => ({
+                                                ...current,
+                                                checklist: [...current.checklist, newItem],
+                                            }));
+                                        }}
                                     />
                                 </div>
 
-                                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem', paddingTop: '1.5rem', borderTop: '1px solid #e2e8f0' }}>
-                                    <Button type="button" variant="ghost" onClick={closeEditor}>Cancel</Button>
+
+
+                                {/* Activity log */}
+                                {editingWorkItem && editingWorkItem.activity_log.length > 0 && (
+                                    <div>
+                                        <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#334155', marginBottom: '0.5rem' }}>Activity</label>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '180px', overflowY: 'auto' }}>
+                                            {[...editingWorkItem.activity_log].reverse().map((entry, i) => (
+                                                <div key={i} style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', fontSize: '0.8rem' }}>
+                                                    <div style={{ width: '22px', height: '22px', borderRadius: '50%', background: '#e2e8f0', color: '#475569', fontSize: '0.6rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: '1px' }}>
+                                                        {entry.user_name.charAt(0).toUpperCase()}
+                                                    </div>
+                                                    <div style={{ flex: 1 }}>
+                                                        <span style={{ fontWeight: 700, color: '#334155' }}>{entry.user_name}</span>
+                                                        <span style={{ color: '#64748b' }}> {entry.action}</span>
+                                                        <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '0.1rem' }}>
+                                                            {parseServerTime(entry.created_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
+                            </fieldset>
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1rem', paddingTop: '1.5rem', borderTop: '1px solid #e2e8f0' }}>
+                                <Button type="button" variant="ghost" onClick={closeEditor}>{isWorkItemReadOnly ? 'Close' : 'Cancel'}</Button>
+                                {!isWorkItemReadOnly && (
                                     <Button type="submit" isLoading={isSaving} style={{ boxShadow: '0 4px 12px rgba(212, 175, 55, 0.3)' }}>
                                         {editingWorkItem ? 'Save Changes' : 'Create Item'}
                                     </Button>
-                                </div>
+                                )}
                             </div>
                         </form>
                     </div>
@@ -1416,6 +1960,161 @@ export default function ProjectDetailPage() {
     );
 }
 
+function CalendarView({
+    workItems,
+    month,
+    onMonthChange,
+    onEditItem,
+}: {
+    workItems: ProjectWorkItem[];
+    month: Date;
+    onMonthChange: (m: Date) => void;
+    onEditItem: (item: ProjectWorkItem) => void;
+}) {
+    const year = month.getFullYear();
+    const monthIdx = month.getMonth();
+    const firstDay = new Date(year, monthIdx, 1).getDay();
+    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const today = new Date();
+
+    const itemsByDate = useMemo(() => {
+        const map: Record<string, ProjectWorkItem[]> = {};
+        workItems.forEach((item) => {
+            if (!item.due_date) return;
+            const d = new Date(item.due_date);
+            if (d.getFullYear() === year && d.getMonth() === monthIdx) {
+                const key = d.getDate().toString();
+                if (!map[key]) map[key] = [];
+                map[key].push(item);
+            }
+        });
+        return map;
+    }, [workItems, year, monthIdx]);
+
+    const cells: (number | null)[] = [...Array(firstDay).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+    while (cells.length % 7 !== 0) cells.push(null);
+
+    const prevMonth = () => onMonthChange(new Date(year, monthIdx - 1, 1));
+    const nextMonth = () => onMonthChange(new Date(year, monthIdx + 1, 1));
+
+    const priorityColor: Record<string, string> = { urgent: '#dc2626', high: '#f97316', medium: '#3b82f6', low: '#94a3b8' };
+    const monthLabel = month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+
+    return (
+        <div style={{ marginBottom: '1rem' }}>
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.75rem' }}>
+                <button type="button" onClick={prevMonth} style={{ background: 'none', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '0.3rem 0.6rem', cursor: 'pointer', color: '#475569', fontSize: '0.85rem' }}>‹</button>
+                <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#0f172a', minWidth: '160px', textAlign: 'center' }}>{monthLabel}</span>
+                <button type="button" onClick={nextMonth} style={{ background: 'none', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '0.3rem 0.6rem', cursor: 'pointer', color: '#475569', fontSize: '0.85rem' }}>›</button>
+            </div>
+            {/* Day headers */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px', marginBottom: '2px' }}>
+                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                    <div key={d} style={{ textAlign: 'center', fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', padding: '0.25rem 0' }}>{d}</div>
+                ))}
+            </div>
+            {/* Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '2px' }}>
+                {cells.map((day, idx) => {
+                    const isToday = day !== null && today.getFullYear() === year && today.getMonth() === monthIdx && today.getDate() === day;
+                    const items = day !== null ? (itemsByDate[day.toString()] ?? []) : [];
+                    return (
+                        <div key={idx} style={{ minHeight: '72px', background: day === null ? 'transparent' : '#f8fafc', border: day === null ? 'none' : `1px solid ${isToday ? '#3b82f6' : '#e2e8f0'}`, borderRadius: '6px', padding: '0.3rem', position: 'relative' }}>
+                            {day !== null && (
+                                <>
+                                    <div style={{ fontSize: '0.72rem', fontWeight: isToday ? 800 : 500, color: isToday ? '#3b82f6' : '#64748b', marginBottom: '0.2rem' }}>{day}</div>
+                                    {items.slice(0, 3).map((item) => (
+                                        <div
+                                            key={item.id}
+                                            onClick={() => onEditItem(item)}
+                                            title={item.title}
+                                            style={{ fontSize: '0.65rem', lineHeight: 1.3, padding: '0.15rem 0.3rem', borderRadius: '3px', marginBottom: '2px', background: priorityColor[item.priority] + '22', borderLeft: `2px solid ${priorityColor[item.priority]}`, color: '#0f172a', cursor: 'pointer', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}
+                                        >
+                                            {item.title}
+                                        </div>
+                                    ))}
+                                    {items.length > 3 && (
+                                        <div style={{ fontSize: '0.6rem', color: '#94a3b8', fontWeight: 600 }}>+{items.length - 3} more</div>
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+function BoardColumn({
+    column, project, currentUser, canContribute, draggingId, takingWorkItemId, myWorkItemHours,
+    onEdit, onTakeWork, onDelete, onQuickAdd,
+}: {
+    column: typeof STATUS_COLUMNS[number] & { items: ProjectWorkItem[] };
+    project: Project;
+    currentUser: User | null;
+    canContribute: boolean;
+    draggingId: string | null;
+    takingWorkItemId: string | null;
+    myWorkItemHours: Record<string, number>;
+    onEdit: (item: ProjectWorkItem) => void;
+    onTakeWork: (item: ProjectWorkItem) => void;
+    onDelete: (item: ProjectWorkItem) => void;
+    onQuickAdd: (title: string) => Promise<void>;
+}) {
+    const { setNodeRef, isOver } = useDroppable({ id: column.value });
+    return (
+        <div
+            ref={setNodeRef}
+            style={{
+                flexShrink: 0, width: '260px', display: 'flex', flexDirection: 'column', gap: '0.5rem',
+                borderRadius: '10px', padding: '0.4rem 0.4rem 0.5rem',
+                background: isOver ? '#f0f9ff' : 'transparent',
+                outline: isOver ? '2px dashed #93c5fd' : '2px dashed transparent',
+                transition: 'background 0.15s, outline 0.15s',
+            }}
+        >
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.2rem 0 0.45rem', borderBottom: `2px solid ${column.accent}` }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <div style={{ width: '7px', height: '7px', borderRadius: '50%', background: column.accent, flexShrink: 0 }} />
+                    <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.07em' }}>{column.label}</span>
+                </div>
+                <span style={{ background: '#f1f5f9', color: '#475569', padding: '0.05rem 0.5rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 700 }}>
+                    {column.items.length}
+                </span>
+            </div>
+
+            {/* Cards */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', flex: 1, minHeight: '4rem' }}>
+                {column.items.map((workItem) => (
+                    <WorkItemCard
+                        key={workItem.id}
+                        workItem={workItem}
+                        project={project}
+                        currentUser={currentUser}
+                        onEdit={() => onEdit(workItem)}
+                        onTakeWork={() => onTakeWork(workItem)}
+                        onDelete={() => onDelete(workItem)}
+                        isTakingWork={takingWorkItemId === workItem.id}
+                        loggedHours={myWorkItemHours[workItem.id]}
+                        isDragging={draggingId === workItem.id}
+                    />
+                ))}
+                {column.items.length === 0 && (
+                    <div style={{ border: '1px dashed #e2e8f0', borderRadius: '8px', padding: '1.5rem 1rem', textAlign: 'center', color: '#cbd5e1', fontSize: '0.8rem' }}>
+                        No items
+                    </div>
+                )}
+            </div>
+
+            {/* Quick-add */}
+            {canContribute && <QuickAddCard onAdd={onQuickAdd} />}
+        </div>
+    );
+}
+
 function WorkItemCard({
     workItem,
     project,
@@ -1425,6 +2124,7 @@ function WorkItemCard({
     onDelete,
     isTakingWork,
     loggedHours,
+    isDragging,
 }: {
     workItem: ProjectWorkItem;
     project: Project;
@@ -1434,101 +2134,258 @@ function WorkItemCard({
     onDelete: () => void;
     isTakingWork: boolean;
     loggedHours?: number;
+    isDragging?: boolean;
 }) {
-    const canEdit = Boolean(currentUser && canEditProjectWorkItem(project, workItem, currentUser));
+    const [hovered, setHovered] = useState(false);
     const canDelete = Boolean(currentUser && canDeleteProjectWorkItem(project, workItem, currentUser));
     const assigneeIds = getWorkItemAssigneeIds(workItem);
     const assigneeNames = getWorkItemAssigneeNames(workItem);
     const canTakeWork = Boolean(currentUser && canContributeToProject(project, currentUser) && !assigneeIds.includes(currentUser.id));
-    const priorityStyle = getPriorityStyles(workItem.priority);
+    const borderColor = getPriorityBorderColor(workItem.priority);
+    const isOverdue = workItem.due_date && new Date(workItem.due_date) < new Date() && workItem.status !== 'finished';
+
+    const { attributes, listeners, setNodeRef, transform } = useDraggable({ id: workItem.id });
 
     return (
         <article
-            style={{
-                background: '#ffffff',
-                borderRadius: '12px',
-                border: '1px solid #e2e8f0',
-                padding: '1.25rem',
-                boxShadow: '0 2px 4px rgba(15, 23, 42, 0.03)',
-                transition: 'transform 0.2s, box-shadow 0.2s',
-                position: 'relative',
-                cursor: canEdit ? 'pointer' : 'default',
-            }}
-            className="hover:shadow-md hover:-translate-y-1"
+            ref={setNodeRef}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
             onClick={(e) => {
-                if (!canEdit) return;
-                // prevent click if clicking a button
-                if ((e.target as HTMLElement).closest('button')) return;
+                if ((e.target as HTMLElement).closest('button, [data-drag-handle]')) return;
                 onEdit();
             }}
+            style={{
+                background: '#ffffff',
+                borderRadius: '8px',
+                border: '1px solid #e2e8f0',
+                borderLeft: `3px solid ${borderColor}`,
+                padding: '0.55rem 0.65rem',
+                boxShadow: hovered ? '0 4px 10px rgba(15,23,42,0.09)' : '0 1px 2px rgba(15,23,42,0.04)',
+                transform: transform ? CSS.Translate.toString(transform) : (hovered ? 'translateY(-1px)' : 'none'),
+                transition: transform ? undefined : 'box-shadow 0.15s, transform 0.15s',
+                cursor: 'pointer',
+                position: 'relative',
+                opacity: isDragging ? 0.35 : 1,
+            }}
         >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', borderRadius: '6px', padding: '0.2rem 0.5rem', background: '#f1f5f9', color: '#475569', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                        <Layers3 size={12} />
-                        {workItem.item_type}
-                    </span>
-
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', borderRadius: '6px', padding: '0.2rem 0.5rem', background: priorityStyle.background, color: priorityStyle.color, border: `1px solid ${priorityStyle.border}`, fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                        <Flag size={12} />
-                        {workItem.priority}
-                    </span>
+            {/* Title row */}
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.35rem', marginBottom: '0.35rem' }}>
+                <div
+                    data-drag-handle
+                    {...attributes}
+                    {...listeners}
+                    style={{ color: '#d1d5db', cursor: 'grab', display: 'flex', alignItems: 'center', flexShrink: 0, marginTop: '2px', touchAction: 'none' }}
+                    onMouseOver={e => (e.currentTarget.style.color = '#94a3b8')}
+                    onMouseOut={e => (e.currentTarget.style.color = '#d1d5db')}
+                    title="Drag to move"
+                >
+                    <GripVertical size={12} />
                 </div>
-
-                {canDelete && (
-                    <button type="button" onClick={(e) => { e.stopPropagation(); onDelete(); }} style={{ background: 'none', border: 'none', color: '#cbd5e1', cursor: 'pointer', padding: '0.2rem', borderRadius: '4px', display: 'flex' }} className="hover:bg-red-50 hover:text-red-500" title="Delete item">
-                        <Trash2 size={16} />
+                <p style={{
+                    margin: 0, flex: 1,
+                    fontSize: '0.83rem', fontWeight: 600, color: '#0f172a', lineHeight: 1.35,
+                    display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+                }}>
+                    {workItem.title}
+                </p>
+                {canDelete && hovered && (
+                    <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); onDelete(); }}
+                        style={{ background: 'none', border: 'none', color: '#cbd5e1', cursor: 'pointer', padding: 0, borderRadius: '3px', display: 'flex', flexShrink: 0, marginTop: '1px' }}
+                        onMouseOver={e => (e.currentTarget.style.color = '#ef4444')}
+                        onMouseOut={e => (e.currentTarget.style.color = '#cbd5e1')}
+                        title="Delete"
+                    >
+                        <Trash2 size={13} />
                     </button>
                 )}
             </div>
 
-            <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.05rem', fontWeight: 800, color: '#0f172a', lineHeight: 1.3 }}>{workItem.title}</h3>
-            
-            {workItem.description && (
-                <p style={{ margin: '0 0 1rem 0', color: '#64748b', fontSize: '0.85rem', lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                    {workItem.description}
-                </p>
-            )}
-
-            {canTakeWork && (
-                <div style={{ marginTop: '0.75rem' }}>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        isLoading={isTakingWork}
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            onTakeWork();
-                        }}
-                        style={{ width: '100%', justifyContent: 'center' }}
+            {/* Meta row: type + assignee avatar + due date + hours */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#64748b', background: '#f1f5f9', padding: '0.1rem 0.35rem', borderRadius: '3px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    {workItem.item_type}
+                </span>
+                <div style={{ flex: 1 }} />
+                {assigneeNames.length > 0 ? (
+                    <div
+                        title={assigneeNames.join(', ')}
+                        style={{ width: '18px', height: '18px', borderRadius: '50%', background: '#e2e8f0', color: '#475569', fontSize: '0.58rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
                     >
-                        {assigneeIds.length > 0 ? 'Join Work' : 'Take Work'}
-                    </Button>
-                </div>
-            )}
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid #f1f5f9', fontSize: '0.8rem', color: '#64748b' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 500 }} title={assigneeNames.length > 0 ? `Assigned to ${assigneeNames.join(', ')}` : 'Unassigned'}>
-                    <div style={{ width: '20px', height: '20px', borderRadius: '50%', background: assigneeIds.length > 0 ? '#e2e8f0' : 'transparent', border: '1px dashed #cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
-                        {assigneeIds.length > 0 ? <UserIcon size={12} style={{ color: '#475569' }} /> : <UserIcon size={12} />}
+                        {assigneeNames[0].charAt(0).toUpperCase()}
+                        {assigneeNames.length > 1 && <span style={{ fontSize: '0.5rem' }}>+{assigneeNames.length - 1}</span>}
                     </div>
-                    {assigneeNames.length > 0 ? <span style={{ color: '#334155' }}>{formatAssigneeSummary(assigneeNames)}</span> : 'Unassigned'}
-                </div>
-                
-                {workItem.due_date && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: new Date(workItem.due_date) < new Date() && workItem.status !== 'finished' ? '#ef4444' : '#64748b' }} title="Due date">
-                        <Calendar size={13} />
-                        {new Date(workItem.due_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                ) : (
+                    <div title="Unassigned" style={{ width: '18px', height: '18px', borderRadius: '50%', border: '1px dashed #cbd5e1', color: '#cbd5e1', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <UserIcon size={10} />
                     </div>
                 )}
-
+                {workItem.due_date && (
+                    <span style={{ fontSize: '0.66rem', color: isOverdue ? '#ef4444' : '#64748b', display: 'flex', alignItems: 'center', gap: '0.18rem', fontWeight: isOverdue ? 700 : 400 }}>
+                        <Calendar size={10} />
+                        {new Date(workItem.due_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                    </span>
+                )}
                 {loggedHours != null && loggedHours > 0 && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', background: '#fef9c3', color: '#854d0e', border: '1px solid #fde68a', borderRadius: '6px', padding: '0.15rem 0.5rem', fontSize: '0.72rem', fontWeight: 700 }} title="Hours you logged against this item this week">
-                        ⏱ {loggedHours % 1 === 0 ? loggedHours : loggedHours.toFixed(1)} hrs this week
-                    </div>
+                    <span title="Hours logged this week" style={{ fontSize: '0.62rem', fontWeight: 700, color: '#854d0e', background: '#fef9c3', padding: '0.1rem 0.3rem', borderRadius: '3px' }}>
+                        ⏱{loggedHours % 1 === 0 ? loggedHours : loggedHours.toFixed(1)}h
+                    </span>
                 )}
             </div>
+
+            {/* Checklist progress */}
+            {workItem.checklist.length > 0 && (
+                <div style={{ marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <div style={{ flex: 1, height: '3px', background: '#e2e8f0', borderRadius: '2px', overflow: 'hidden' }}>
+                        <div style={{ height: '100%', background: '#10b981', borderRadius: '2px', width: `${Math.round((workItem.checklist.filter(c => c.checked).length / workItem.checklist.length) * 100)}%`, transition: 'width 0.3s' }} />
+                    </div>
+                    <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600, flexShrink: 0 }}>
+                        {workItem.checklist.filter(c => c.checked).length}/{workItem.checklist.length}
+                    </span>
+                </div>
+            )}
+
+            {/* Blocked-by indicator */}
+            {(workItem.blocked_by_ids?.length ?? 0) > 0 && (
+                <div style={{ marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                    <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#b91c1c', background: '#fee2e2', padding: '0.1rem 0.4rem', borderRadius: '3px', display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
+                        ⛔ Blocked by {workItem.blocked_by_ids.length}
+                    </span>
+                </div>
+            )}
+
+            {/* Take Work — shown below meta row when applicable */}
+            {canTakeWork && (
+                <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); onTakeWork(); }}
+                    disabled={isTakingWork}
+                    style={{
+                        marginTop: '0.4rem', width: '100%', padding: '0.3rem',
+                        background: 'transparent', border: '1px dashed #cbd5e1',
+                        borderRadius: '5px', color: '#64748b', cursor: 'pointer',
+                        fontSize: '0.72rem', fontWeight: 600, transition: 'all 0.15s',
+                    }}
+                    onMouseOver={e => { e.currentTarget.style.borderColor = '#94a3b8'; e.currentTarget.style.color = '#334155'; e.currentTarget.style.background = '#f8fafc'; }}
+                    onMouseOut={e => { e.currentTarget.style.borderColor = '#cbd5e1'; e.currentTarget.style.color = '#64748b'; e.currentTarget.style.background = 'transparent'; }}
+                >
+                    {isTakingWork ? '...' : assigneeIds.length > 0 ? '+ Join Work' : '+ Take Work'}
+                </button>
+            )}
         </article>
+    );
+}
+
+function QuickAddCard({ onAdd }: { onAdd: (title: string) => Promise<void> }) {
+    const [open, setOpen] = useState(false);
+    const [value, setValue] = useState('');
+    const [saving, setSaving] = useState(false);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    useEffect(() => {
+        if (open) textareaRef.current?.focus();
+    }, [open]);
+
+    const submit = async () => {
+        const title = value.trim();
+        if (!title) { setOpen(false); setValue(''); return; }
+        setSaving(true);
+        try {
+            await onAdd(title);
+            setValue('');
+        } catch {
+            // keep open on error so user can retry
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    if (!open) {
+        return (
+            <button
+                type="button"
+                onClick={() => setOpen(true)}
+                style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.4rem 0.25rem', background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '0.78rem', borderRadius: '6px', transition: 'color 0.15s' }}
+                onMouseOver={e => e.currentTarget.style.color = '#475569'}
+                onMouseOut={e => e.currentTarget.style.color = '#94a3b8'}
+            >
+                <Plus size={13} /> Add card
+            </button>
+        );
+    }
+
+    return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+            <textarea
+                ref={textareaRef}
+                value={value}
+                onChange={e => setValue(e.target.value)}
+                onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+                    if (e.key === 'Escape') { setOpen(false); setValue(''); }
+                }}
+                placeholder="Card title… (Enter to add)"
+                rows={2}
+                style={{ width: '100%', padding: '0.45rem 0.55rem', borderRadius: '6px', border: '1px solid #94a3b8', fontSize: '0.82rem', resize: 'none', outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box' }}
+            />
+            <div style={{ display: 'flex', gap: '0.35rem' }}>
+                <button
+                    type="button"
+                    onClick={submit}
+                    disabled={saving || !value.trim()}
+                    style={{ flex: 1, padding: '0.35rem', borderRadius: '5px', background: '#0f172a', color: 'white', border: 'none', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', opacity: saving || !value.trim() ? 0.5 : 1 }}
+                >
+                    {saving ? '…' : 'Add'}
+                </button>
+                <button
+                    type="button"
+                    onClick={() => { setOpen(false); setValue(''); }}
+                    style={{ padding: '0.35rem 0.6rem', borderRadius: '5px', background: 'none', border: '1px solid #e2e8f0', color: '#64748b', cursor: 'pointer', fontSize: '0.78rem' }}
+                >
+                    ✕
+                </button>
+            </div>
+        </div>
+    );
+}
+
+function ChecklistQuickAdd({ onAdd }: { onAdd: (text: string) => void }) {
+    const [value, setValue] = useState('');
+    const inputRef = useRef<HTMLInputElement>(null);
+
+    const submit = () => {
+        const text = value.trim();
+        if (!text) return;
+        onAdd(text);
+        setValue('');
+        inputRef.current?.focus();
+    };
+
+    return (
+        <div style={{ display: 'flex', gap: '0.4rem' }}>
+            <input
+                ref={inputRef}
+                type="text"
+                value={value}
+                onChange={e => setValue(e.target.value)}
+                onKeyDown={e => {
+                    if (e.key === 'Enter') { e.preventDefault(); submit(); }
+                }}
+                placeholder="Add a checklist item… (Enter)"
+                style={{ flex: 1, padding: '0.4rem 0.6rem', fontSize: '0.82rem', border: '1px solid #e2e8f0', borderRadius: '6px', outline: 'none', fontFamily: 'inherit', background: '#f8fafc' }}
+                onFocus={e => (e.currentTarget.style.borderColor = '#94a3b8')}
+                onBlur={e => (e.currentTarget.style.borderColor = '#e2e8f0')}
+            />
+            <button
+                type="button"
+                onClick={submit}
+                disabled={!value.trim()}
+                style={{ padding: '0.4rem 0.7rem', borderRadius: '6px', background: '#0f172a', color: 'white', border: 'none', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', opacity: value.trim() ? 1 : 0.4 }}
+            >
+                <Plus size={13} />
+            </button>
+        </div>
     );
 }

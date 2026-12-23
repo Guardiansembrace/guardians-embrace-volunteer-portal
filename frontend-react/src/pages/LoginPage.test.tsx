@@ -39,6 +39,7 @@ vi.mock('../components/ui', () => ({
         </button>
     ),
     LoadingSpinner: ({ size }: { size?: number }) => <div>Spinner {size}</div>,
+    InfoTooltip: ({ content }: { content: ReactNode }) => <span>{content}</span>,
 }));
 
 vi.mock('react-router-dom', async () => {

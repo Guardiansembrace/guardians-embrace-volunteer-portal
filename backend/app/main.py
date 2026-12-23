@@ -76,10 +76,19 @@ from app.api import (
     projects_router,
     project_work_items_router,
     project_join_requests_router,
+    drawdown_requests_router,
+    second_opinion_router,
+    rate_change_requests_router,
+    time_entries_router,
+    timesheets_router,
+    trust_accounts_router,
+    contributions_router,
+    payroll_periods_router,
     invites_router,
     settings_router,
     monitoring_router,
     admin_access_router,
+    crm_router,
 )
 
 
@@ -137,6 +146,38 @@ def create_app() -> FastAPI:
     from app.core.security import decode_access_token
     from app.models.user import User
     
+    from fastapi.exceptions import RequestValidationError
+
+    def _json_safe(value):
+        """
+        Replace non-finite floats with their string form so a validation error
+        can be serialized.
+
+        JSON permits `Infinity` / `NaN` literals and Python's json.loads accepts
+        them, but json.dumps refuses to emit them. FastAPI echoes the offending
+        input back inside the 422 body, so a payload like {"hours": 1e400} would
+        otherwise blow up the error handler itself and return a 500 instead of a
+        clean 422. Affects every float field in the app, not just drawdowns.
+        """
+        import math
+
+        if isinstance(value, float) and not math.isfinite(value):
+            return repr(value)
+        if isinstance(value, dict):
+            return {k: _json_safe(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [_json_safe(v) for v in value]
+        return value
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        from fastapi.encoders import jsonable_encoder
+
+        return JSONResponse(
+            status_code=422,
+            content={"detail": _json_safe(jsonable_encoder(exc.errors()))},
+        )
+
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
         request_id = getattr(request.state, "request_id", None)
@@ -210,9 +251,18 @@ def create_app() -> FastAPI:
     app.include_router(projects_router, prefix=api_prefix)
     app.include_router(project_work_items_router, prefix=api_prefix)
     app.include_router(project_join_requests_router, prefix=api_prefix)
+    app.include_router(drawdown_requests_router, prefix=api_prefix)
+    app.include_router(second_opinion_router, prefix=api_prefix)
+    app.include_router(rate_change_requests_router, prefix=api_prefix)
+    app.include_router(time_entries_router, prefix=api_prefix)
+    app.include_router(timesheets_router, prefix=api_prefix)
+    app.include_router(trust_accounts_router, prefix=api_prefix)
+    app.include_router(contributions_router, prefix=api_prefix)
+    app.include_router(payroll_periods_router, prefix=api_prefix)
     app.include_router(settings_router, prefix=api_prefix)
     app.include_router(monitoring_router, prefix=api_prefix)
     app.include_router(admin_access_router, prefix=api_prefix)
+    app.include_router(crm_router, prefix=api_prefix)
     
     # Health check
     @app.get("/health")

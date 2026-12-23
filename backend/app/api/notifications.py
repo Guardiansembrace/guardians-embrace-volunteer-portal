@@ -60,6 +60,35 @@ class NotificationPreferencesUpdate(BaseModel):
     notif_join_request_reviewed: Optional[bool] = None
     notif_join_request_received: Optional[bool] = None
     notif_project_activity: Optional[bool] = None
+    notif_drawdown_request_received: Optional[bool] = None
+    notif_drawdown_request_reviewed: Optional[bool] = None
+    notif_contribution_declared: Optional[bool] = None
+    notif_contribution_reviewed: Optional[bool] = None
+    notif_rate_change_requested: Optional[bool] = None
+    notif_rate_change_reviewed: Optional[bool] = None
+    notif_second_opinion_responded: Optional[bool] = None
+
+
+# Every email preference a user can switch. Role and account-status changes are
+# deliberately absent: those are always sent.
+PREFERENCE_FIELDS = tuple(NotificationPreferencesUpdate.model_fields)
+
+
+class NotificationPreferences(BaseModel):
+    """The current user's email preferences. True means emails are sent."""
+
+    notif_submission_reviewed: bool = True
+    notif_admin_comment: bool = True
+    notif_join_request_reviewed: bool = True
+    notif_join_request_received: bool = True
+    notif_project_activity: bool = True
+    notif_drawdown_request_received: bool = True
+    notif_drawdown_request_reviewed: bool = True
+    notif_contribution_declared: bool = True
+    notif_contribution_reviewed: bool = True
+    notif_rate_change_requested: bool = True
+    notif_rate_change_reviewed: bool = True
+    notif_second_opinion_responded: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -139,22 +168,24 @@ async def mark_all_notifications_read(
         await n.save()
 
 
+def _preferences_of(user: User) -> NotificationPreferences:
+    return NotificationPreferences(**{field: getattr(user, field, True) for field in PREFERENCE_FIELDS})
+
+
+@router.get("/preferences", response_model=NotificationPreferences)
+async def get_notification_preferences(current_user: User = Depends(get_current_user)):
+    """The current user's email preferences, as stored."""
+    return _preferences_of(current_user)
+
+
 @router.patch("/preferences", response_model=dict)
 async def update_notification_preferences(
     prefs: NotificationPreferencesUpdate,
     current_user: User = Depends(get_current_user),
 ):
-    """Update the current user's notification preferences."""
-    if prefs.notif_submission_reviewed is not None:
-        current_user.notif_submission_reviewed = prefs.notif_submission_reviewed
-    if prefs.notif_admin_comment is not None:
-        current_user.notif_admin_comment = prefs.notif_admin_comment
-    if prefs.notif_join_request_reviewed is not None:
-        current_user.notif_join_request_reviewed = prefs.notif_join_request_reviewed
-    if prefs.notif_join_request_received is not None:
-        current_user.notif_join_request_received = prefs.notif_join_request_received
-    if prefs.notif_project_activity is not None:
-        current_user.notif_project_activity = prefs.notif_project_activity
+    """Update the current user's notification preferences. Omitted fields are left as they are."""
+    for field, value in prefs.model_dump(exclude_none=True).items():
+        setattr(current_user, field, value)
     await current_user.save()
     return {"success": True}
 

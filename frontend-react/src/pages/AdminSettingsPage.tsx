@@ -235,6 +235,34 @@ export default function AdminSettingsPage() {
 
                             <div style={{ background: 'white', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '2rem', boxShadow: '0 4px 15px rgba(0, 0, 0, 0.02)' }}>
                                 <div style={{ marginBottom: '1.5rem' }}>
+                                    <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: '0 0 0.25rem 0', color: '#0f172a' }}>Trust Growth Assumption</h2>
+                                    <p style={{ fontSize: '0.9rem', color: '#64748b', margin: '0 0 1rem' }}>
+                                        The annual rate used to project how trusts could grow. The portal holds no
+                                        investment performance data, so this is an assumption you set &mdash; it is
+                                        printed on every chart that uses it. Leave it at 0 and no projection is shown.
+                                    </p>
+                                    <div style={{ maxWidth: 260, marginBottom: '2rem' }}>
+                                        <label className="form-label" htmlFor="assumed-return">
+                                            Assumed annual return (%)
+                                        </label>
+                                        <input
+                                            id="assumed-return"
+                                            className="form-input"
+                                            type="number"
+                                            step="0.1"
+                                            min="0"
+                                            max="100"
+                                            value={settings.assumed_annual_return_percent ?? 0}
+                                            onChange={(e) => setSettings({
+                                                ...settings,
+                                                assumed_annual_return_percent: Number(e.target.value),
+                                            })}
+                                        />
+                                        <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.35rem' }}>
+                                            e.g. 8 for 8% a year, compounded annually.
+                                        </p>
+                                    </div>
+
                                     <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: '0 0 0.25rem 0', color: '#0f172a' }}>Weekly Update Schedule</h2>
                                     <p style={{ fontSize: '0.9rem', color: '#64748b', margin: 0 }}>
                                         Control when volunteers can submit weekly updates and how the dashboard deadline card behaves.

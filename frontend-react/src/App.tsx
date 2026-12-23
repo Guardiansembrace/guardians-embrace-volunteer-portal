@@ -17,8 +17,18 @@ const AdminSubmissionsPage = lazy(() => import('./pages/AdminSubmissionsPage'));
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
 const AdminSettingsPage = lazy(() => import('./pages/AdminSettingsPage'));
 const AdminAuditPage = lazy(() => import('./pages/AdminAuditPage'));
+const DrawdownsPage = lazy(() => import('./pages/DrawdownsPage'));
+const AdminDrawdownsPage = lazy(() => import('./pages/AdminDrawdownsPage'));
+const AdminTrustPage = lazy(() => import('./pages/AdminTrustPage'));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
 const ProjectDetailPage = lazy(() => import('./pages/ProjectDetailPage'));
+const CrmPage = lazy(() => import('./features/crm/CrmPage'));
+const GuidePage = lazy(() => import('./pages/GuidePage'));
+const NotificationSettingsPage = lazy(() => import('./pages/NotificationSettingsPage'));
+const SecondOpinionPage = lazy(() => import('./pages/SecondOpinionPage'));
+const TimesheetPage = lazy(() => import('./pages/TimesheetPage'));
+const TimesheetDocumentPage = lazy(() => import('./pages/TimesheetDocumentPage'));
+const TimesheetVerifyPage = lazy(() => import('./pages/TimesheetVerifyPage'));
 
 function RouteLoadingFallback() {
   return (
@@ -107,13 +117,25 @@ function AppRoutes() {
     <Suspense fallback={<RouteLoadingFallback />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        {/* Public: invited reviewers have no account; the token is the credential. */}
+        <Route path="/second-opinion/:token" element={<SecondOpinionPage />} />
+        {/* Public: anyone holding a printed timesheet can check its code. */}
+        <Route path="/verify" element={<TimesheetVerifyPage />} />
+        <Route path="/verify/:code" element={<TimesheetVerifyPage />} />
         <Route path="/set-name" element={<SetNameRoute><SetNamePage /></SetNameRoute>} />
         <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
         <Route path="/submissions" element={<ProtectedRoute><SubmissionsPage /></ProtectedRoute>} />
         <Route path="/projects" element={<ProtectedRoute><ProjectsPage /></ProtectedRoute>} />
         <Route path="/projects/:projectId" element={<ProtectedRoute><ProjectDetailPage /></ProtectedRoute>} />
+        <Route path="/crm" element={<AdminScopeRoute scopes={['manage_crm']}><CrmPage /></AdminScopeRoute>} />
+        <Route path="/guide" element={<ProtectedRoute><GuidePage /></ProtectedRoute>} />
+        <Route path="/settings/notifications" element={<ProtectedRoute><NotificationSettingsPage /></ProtectedRoute>} />
         <Route path="/submissions/new" element={<ProtectedRoute><NewSubmissionPage /></ProtectedRoute>} />
         <Route path="/submissions/:id" element={<ProtectedRoute><NewSubmissionPage /></ProtectedRoute>} />
+        <Route path="/timesheet" element={<ProtectedRoute><TimesheetPage /></ProtectedRoute>} />
+        <Route path="/timesheets/:id" element={<ProtectedRoute><TimesheetDocumentPage /></ProtectedRoute>} />
+        <Route path="/drawdowns" element={<ProtectedRoute><DrawdownsPage /></ProtectedRoute>} />
+        <Route path="/drawdowns/:id" element={<ProtectedRoute><DrawdownsPage /></ProtectedRoute>} />
 
         <Route path="/admin" element={<AdminPortalRoute><AdminDashboardPage /></AdminPortalRoute>} />
         <Route
@@ -127,6 +149,8 @@ function AppRoutes() {
         <Route path="/admin/submissions" element={<AdminScopeRoute scopes={['review_submissions']}><AdminSubmissionsPage /></AdminScopeRoute>} />
         <Route path="/admin/settings" element={<AdminScopeRoute scopes={['manage_settings']}><AdminSettingsPage /></AdminScopeRoute>} />
         <Route path="/admin/audit" element={<AdminScopeRoute scopes={['view_audit_logs']}><AdminAuditPage /></AdminScopeRoute>} />
+        <Route path="/admin/drawdowns" element={<AdminScopeRoute scopes={['review_drawdowns']}><AdminDrawdownsPage /></AdminScopeRoute>} />
+        <Route path="/admin/trust" element={<AdminScopeRoute scopes={['manage_trust_accounts', 'review_drawdowns']}><AdminTrustPage /></AdminScopeRoute>} />
 
         <Route path="/" element={<Navigate to="/dashboard" />} />
         <Route path="*" element={<Navigate to="/dashboard" />} />

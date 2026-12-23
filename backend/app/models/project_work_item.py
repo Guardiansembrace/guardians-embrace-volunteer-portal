@@ -1,11 +1,28 @@
+import uuid
 from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from beanie import Document, PydanticObjectId
+from beanie import PydanticObjectId
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.models.base import BaseDocument
+
 from app.core.time import utc_now
+
+
+class ChecklistItem(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    text: str = Field(min_length=1, max_length=200)
+    checked: bool = False
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class ActivityEntry(BaseModel):
+    user_id: str
+    user_name: str
+    action: str
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 def _normalize_assignee_id(value: Optional[str]) -> Optional[str]:
@@ -62,6 +79,7 @@ class ProjectWorkItemBase(BaseModel):
     assignee_id: Optional[str] = None
     assignee_ids: Optional[list[str]] = None
     due_date: Optional[datetime] = None
+    blocked_by_ids: Optional[list[str]] = None
 
     @field_validator("title", "item_type", mode="before")
     @classmethod
@@ -89,7 +107,7 @@ class ProjectWorkItemBase(BaseModel):
         return _normalize_assignee_ids(value)
 
 
-class ProjectWorkItem(Document):
+class ProjectWorkItem(BaseDocument):
     """Work tracked inside a project board."""
 
     project_id: PydanticObjectId
@@ -102,6 +120,10 @@ class ProjectWorkItem(Document):
     assignee_name: Optional[str] = None
     assignee_ids: list[PydanticObjectId] = Field(default_factory=list)
     assignee_names: list[str] = Field(default_factory=list)
+    checklist: list[ChecklistItem] = Field(default_factory=list)
+    activity_log: list[ActivityEntry] = Field(default_factory=list)
+    watcher_ids: list[str] = Field(default_factory=list)
+    blocked_by_ids: list[str] = Field(default_factory=list)
     created_by_id: PydanticObjectId
     created_by_name: str
     updated_by_id: PydanticObjectId
@@ -131,6 +153,8 @@ class ProjectWorkItem(Document):
 class ProjectWorkItemCreate(ProjectWorkItemBase):
     """Schema for creating a project work item."""
 
+    checklist: Optional[list[ChecklistItem]] = None
+
 
 class ProjectWorkItemUpdate(BaseModel):
     """Schema for updating a project work item."""
@@ -143,6 +167,8 @@ class ProjectWorkItemUpdate(BaseModel):
     assignee_id: Optional[str] = None
     assignee_ids: Optional[list[str]] = None
     due_date: Optional[datetime] = None
+    checklist: Optional[list[ChecklistItem]] = None
+    blocked_by_ids: Optional[list[str]] = None
 
     @field_validator("title", "item_type", mode="before")
     @classmethod
@@ -184,6 +210,10 @@ class ProjectWorkItemResponse(BaseModel):
     assignee_name: Optional[str] = None
     assignee_ids: list[str] = Field(default_factory=list)
     assignee_names: list[str] = Field(default_factory=list)
+    checklist: list[ChecklistItem] = Field(default_factory=list)
+    activity_log: list[ActivityEntry] = Field(default_factory=list)
+    watcher_ids: list[str] = Field(default_factory=list)
+    blocked_by_ids: list[str] = Field(default_factory=list)
     created_by_id: str
     created_by_name: str
     updated_by_id: str
@@ -193,3 +223,8 @@ class ProjectWorkItemResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("assignee_ids", "assignee_names", "checklist", "activity_log", "watcher_ids", "blocked_by_ids", mode="before")
+    @classmethod
+    def coerce_null_list_to_empty(cls, value: object) -> object:
+        return value if value is not None else []

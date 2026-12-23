@@ -170,8 +170,7 @@ async def create_comment(
             owner = await User.get(ObjectId(submission.user_id))
             if owner:
                 from app.core.notifications import notify_admin_comment
-                import asyncio
-                asyncio.create_task(notify_admin_comment(
+                await notify_admin_comment(
                     submission_user_id=submission.user_id,
                     submission_user_name=owner.name,
                     submission_user_email=owner.email,
@@ -180,11 +179,11 @@ async def create_comment(
                     submission_id=submission_id,
                     comment_preview=data.content,
                     notif_pref=owner.notif_admin_comment,
-                ))
+                )
         except Exception:
             import logging
             logging.getLogger(__name__).warning(
-                "Failed to queue admin_comment notification for submission %s", submission_id, exc_info=True
+                "Failed to send admin_comment notification for submission %s", submission_id, exc_info=True
             )
 
     return comment_to_response(comment)

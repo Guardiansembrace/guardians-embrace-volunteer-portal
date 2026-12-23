@@ -9,7 +9,7 @@ from datetime import timedelta
 
 logger = logging.getLogger(__name__)
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.core.admin_access import (
     AdminAccessScope,
@@ -18,10 +18,12 @@ from app.core.admin_access import (
     get_admin_access_context,
     require_admin_scopes,
 )
+from app.core.audit import write_audit_log
 from app.core.rate_limit import rate_limit_by_user
 from app.core.security import get_current_user, has_operations_access
 from app.core.time import utc_now
 from app.core.user_stats import sync_user_submission_stats
+from app.models.audit_log import AuditLogEventType
 from app.models.user import User, UserRole, UserResponse, UserUpdate, UserAdminUpdate, SetNameRequest
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -44,17 +46,52 @@ async def get_current_user_profile(current_user: User = Depends(get_current_user
 )
 async def update_current_user_profile(
     update: UserUpdate,
+    request: Request,
     current_user: User = Depends(get_current_user)
 ):
     """Update the current user's profile (name, team)."""
+    old_name = current_user.name
+    name_changed = update.name is not None and update.name != old_name
     if update.name is not None:
         current_user.name = update.name
     if update.team is not None:
         current_user.team = update.team
-    
+    current_user.updated_at = utc_now()
+
     await current_user.save()
-    
+
+    if name_changed:
+        await _propagate_name_change(current_user)
+        await write_audit_log(
+            request=request,
+            actor=current_user,
+            event_type=AuditLogEventType.SECURITY,
+            action="user.name_changed",
+            resource_type="user",
+            resource_id=str(current_user.id),
+            summary=f"{current_user.email} changed their name from \"{old_name}\" to \"{current_user.name}\"",
+            metadata={"old_name": old_name, "new_name": current_user.name},
+        )
+
     return await build_user_response(current_user)
+
+
+async def _propagate_name_change(user: User) -> None:
+    """
+    Update the name on records that describe the person now (their trust, their
+    time entries). Weekly updates and issued timesheets keep the name they were
+    filed under, because they are records of the past.
+    """
+    from app.models.time_entry import TimeEntry
+    from app.models.trust_account import TrustAccount
+
+    for model in (TimeEntry, TrustAccount):
+        try:
+            await model.get_motor_collection().update_many(
+                {"user_id": {"$in": [str(user.id), user.id]}}, {"$set": {"user_name": user.name}}
+            )
+        except Exception:
+            logger.warning("Could not update %s names for %s", model.__name__, user.email, exc_info=True)
 
 
 @router.post(
@@ -120,6 +157,8 @@ async def list_all_users(
             AdminAccessScope.MANAGE_USER_ROLES,
             AdminAccessScope.MANAGE_ADMIN_ACCESS,
             AdminAccessScope.MANAGE_PROJECTS,
+            # Trust managers need the directory to pick who a trust is opened for.
+            AdminAccessScope.MANAGE_TRUST_ACCOUNTS,
         ):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -261,26 +300,25 @@ async def admin_update_user(
 
     try:
         from app.core.notifications import notify_role_changed, notify_account_status_changed
-        import asyncio
         if update.role is not None and update.role != old_role:
-            asyncio.create_task(notify_role_changed(
+            await notify_role_changed(
                 user_id=str(user.id),
                 user_name=user.name,
                 user_email=user.email,
                 old_role=old_role.value,
                 new_role=update.role.value,
                 notif_pref=True,
-            ))
+            )
         if update.is_active is not None and update.is_active != old_is_active:
-            asyncio.create_task(notify_account_status_changed(
+            await notify_account_status_changed(
                 user_id=str(user.id),
                 user_name=user.name,
                 user_email=user.email,
                 activated=update.is_active,
                 notif_pref=True,
-            ))
+            )
     except Exception:
         import logging
-        logging.getLogger(__name__).warning("Failed to queue user update notification", exc_info=True)
+        logging.getLogger(__name__).warning("Failed to send user update notification", exc_info=True)
 
     return await build_user_response(user)

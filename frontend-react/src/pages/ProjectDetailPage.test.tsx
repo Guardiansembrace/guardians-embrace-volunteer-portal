@@ -117,6 +117,10 @@ function makeWorkItem(overrides: Partial<ProjectWorkItem> = {}): ProjectWorkItem
         created_by_name: 'Lead User',
         updated_by_id: 'lead-1',
         updated_by_name: 'Lead User',
+        checklist: [],
+        activity_log: [],
+        watcher_ids: [],
+        blocked_by_ids: [],
         due_date: undefined,
         created_at: '2026-03-24T08:00:00Z',
         updated_at: '2026-03-25T09:00:00Z',
@@ -242,6 +246,44 @@ describe('ProjectDetailPage flows', () => {
             });
         });
         expect(await screen.findByText(/Request pending approval since/i)).toBeInTheDocument();
+    });
+
+    it('lets a view-only user open an individual card without edit controls', async () => {
+        const outsider = makeUser({
+            id: 'outsider-1',
+            email: 'outsider@example.com',
+            name: 'Outside Volunteer',
+        });
+
+        mocks.useAuth.mockReturnValue({
+            user: outsider,
+            isLoading: false,
+            isAuthenticated: true,
+            isAdmin: false,
+            isTeamLead: false,
+            canManageOperations: false,
+            canAccessAdminPortal: false,
+            isDelegatedAdmin: false,
+            adminScopes: [],
+            hasAdminScope: vi.fn(() => false),
+            needsName: false,
+        });
+        mocks.getProject.mockResolvedValue(
+            makeProject({
+                lead: makeProjectUser({ id: 'lead-1', name: 'Lead User', email: 'lead@example.com', role: 'team_lead' }),
+                members: [makeProjectUser({ id: 'member-1', name: 'Member One' })],
+            }),
+        );
+        mocks.getProjectWorkItems.mockResolvedValue([makeWorkItem()]);
+
+        renderProjectDetail();
+
+        await userEvent.click(await screen.findByText('Call donors'));
+
+        expect(await screen.findByRole('heading', { name: 'Work Item' })).toBeInTheDocument();
+        expect(screen.getByDisplayValue('Call donors')).toBeDisabled();
+        expect(screen.queryByRole('button', { name: /save changes/i })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /close/i })).toBeInTheDocument();
     });
 
     it('lets a volunteer request project leadership', async () => {
@@ -397,6 +439,8 @@ describe('ProjectDetailPage flows', () => {
 
         renderProjectDetail();
 
+        await userEvent.click(await screen.findByRole('button', { name: /team/i }));
+
         expect(await screen.findByText('Project Team')).toBeInTheDocument();
         expect(screen.getAllByText('Harshini kunjeti').length).toBeGreaterThan(0);
         expect(screen.getByText('Leena D')).toBeInTheDocument();
@@ -437,7 +481,9 @@ describe('ProjectDetailPage flows', () => {
 
         renderProjectDetail();
 
-        expect(await screen.findByText(/Pending Project Requests/i)).toBeInTheDocument();
+        await userEvent.click(await screen.findByRole('button', { name: /requests/i }));
+
+        expect(await screen.findByText('Pending Requests')).toBeInTheDocument();
 
         await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
 
@@ -445,7 +491,7 @@ describe('ProjectDetailPage flows', () => {
             expect(mocks.reviewProjectJoinRequest).toHaveBeenCalledWith('project-1', 'join-1', 'approved');
         });
         await waitFor(() => {
-            expect(screen.queryByText(/Pending Project Requests/i)).not.toBeInTheDocument();
+            expect(screen.queryByText('Outside Volunteer')).not.toBeInTheDocument();
         });
     });
 
@@ -498,9 +544,11 @@ describe('ProjectDetailPage flows', () => {
 
         renderProjectDetail();
 
-        expect(await screen.findByText(/Pending Project Requests/i)).toBeInTheDocument();
+        await userEvent.click(await screen.findByRole('button', { name: /requests/i }));
 
-        await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+        expect(await screen.findByText('Pending Requests')).toBeInTheDocument();
+
+        await userEvent.click(screen.getByRole('button', { name: /approve & delete/i }));
 
         await waitFor(() => {
             expect(mocks.reviewProjectJoinRequest).toHaveBeenCalledWith('project-1', 'delete-request-1', 'approved');
@@ -579,6 +627,8 @@ describe('ProjectDetailPage flows', () => {
                     status: 'active',
                     priority: 'medium',
                     due_date: null,
+                    checklist: [],
+                    blocked_by_ids: null,
                     assignee_ids: ['lead-1'],
                 },
             );
@@ -642,7 +692,58 @@ describe('ProjectDetailPage flows', () => {
                 { assignee_ids: ['member-1', 'member-2'] },
             );
         });
-        expect(await screen.findByText('Member One & Member Two')).toBeInTheDocument();
+        expect(await screen.findByTitle('Member One, Member Two')).toBeInTheDocument();
+    });
+
+    it('lets a project member delete a work item they created', async () => {
+        const creator = makeUser({
+            id: 'member-1',
+            email: 'member@example.com',
+            name: 'Member One',
+        });
+        const createdByMember = makeWorkItem({
+            title: 'Duplicate task',
+            created_by_id: 'member-1',
+            created_by_name: 'Member One',
+        });
+
+        mocks.useAuth.mockReturnValue({
+            user: creator,
+            isLoading: false,
+            isAuthenticated: true,
+            isAdmin: false,
+            isTeamLead: false,
+            canManageOperations: false,
+            canAccessAdminPortal: false,
+            isDelegatedAdmin: false,
+            adminScopes: [],
+            hasAdminScope: vi.fn(() => false),
+            needsName: false,
+        });
+        mocks.getProject.mockResolvedValue(
+            makeProject({
+                lead: makeProjectUser({ id: 'lead-1', name: 'Lead User', email: 'lead@example.com', role: 'team_lead' }),
+                members: [makeProjectUser({ id: 'member-1', name: 'Member One', email: 'member@example.com' })],
+            }),
+        );
+        mocks.getProjectWorkItems
+            .mockResolvedValueOnce([createdByMember])
+            .mockResolvedValueOnce([]);
+
+        renderProjectDetail();
+
+        const cardTitle = await screen.findByText('Duplicate task');
+        const card = cardTitle.closest('article');
+        expect(card).not.toBeNull();
+        await userEvent.hover(card!);
+        await userEvent.click(await screen.findByTitle('Delete'));
+
+        await waitFor(() => {
+            expect(mocks.deleteProjectWorkItem).toHaveBeenCalledWith('project-1', 'work-item-1');
+        });
+        await waitFor(() => {
+            expect(screen.queryByText('Duplicate task')).not.toBeInTheDocument();
+        });
     });
 
     it('lets a manager create and assign a new work item to a team member', async () => {
@@ -706,11 +807,81 @@ describe('ProjectDetailPage flows', () => {
                     status: 'pending',
                     priority: 'medium',
                     due_date: null,
+                    checklist: [],
+                    blocked_by_ids: null,
                     assignee_ids: ['member-1'],
                 },
             );
         });
         expect(await screen.findByText('Plan community event')).toBeInTheDocument();
+    });
+
+    it('saves checklist items on a new work item and shows progress on the card', async () => {
+        const leadUser = makeUser({
+            id: 'lead-1',
+            email: 'lead@example.com',
+            name: 'Lead User',
+            role: 'team_lead',
+        });
+        const createdWorkItem = makeWorkItem({
+            title: 'Prepare onboarding packet',
+            checklist: [
+                {
+                    id: 'check-1',
+                    text: 'Draft checklist step',
+                    checked: false,
+                    created_at: '2026-03-26T12:00:00Z',
+                },
+            ],
+        });
+
+        mocks.useAuth.mockReturnValue({
+            user: leadUser,
+            isLoading: false,
+            isAuthenticated: true,
+            isAdmin: false,
+            isTeamLead: true,
+            canManageOperations: true,
+            canAccessAdminPortal: false,
+            isDelegatedAdmin: false,
+            adminScopes: [],
+            hasAdminScope: vi.fn(() => false),
+            needsName: false,
+        });
+        mocks.getProject.mockResolvedValue(
+            makeProject({
+                lead: makeProjectUser({ id: 'lead-1', name: 'Lead User', email: 'lead@example.com', role: 'team_lead' }),
+                members: [makeProjectUser()],
+            }),
+        );
+        mocks.getProjectWorkItems
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([createdWorkItem]);
+        mocks.createProjectWorkItem.mockResolvedValue(createdWorkItem);
+
+        renderProjectDetail();
+
+        await userEvent.click(await screen.findByRole('button', { name: /new work item/i }));
+        await userEvent.type(screen.getByLabelText('Title'), 'Prepare onboarding packet');
+        await userEvent.type(screen.getByPlaceholderText(/add a checklist item/i), 'Draft checklist step{Enter}');
+        await userEvent.click(screen.getByRole('button', { name: /^create item$/i }));
+
+        await waitFor(() => {
+            expect(mocks.createProjectWorkItem).toHaveBeenCalledWith(
+                'project-1',
+                expect.objectContaining({
+                    title: 'Prepare onboarding packet',
+                    checklist: [
+                        expect.objectContaining({
+                            text: 'Draft checklist step',
+                            checked: false,
+                        }),
+                    ],
+                }),
+            );
+        });
+        expect(await screen.findByText('Prepare onboarding packet')).toBeInTheDocument();
+        expect(await screen.findByText('0/1')).toBeInTheDocument();
     });
 
     it('lets a manager assign the same work item to multiple teammates', async () => {
@@ -772,11 +943,13 @@ describe('ProjectDetailPage flows', () => {
                     status: 'pending',
                     priority: 'medium',
                     due_date: null,
+                    checklist: [],
+                    blocked_by_ids: null,
                     assignee_ids: ['member-1', 'member-2'],
                 },
             );
         });
-        expect(await screen.findByText('Member One & Member Two')).toBeInTheDocument();
+        expect(await screen.findByTitle('Member One, Member Two')).toBeInTheDocument();
     });
 
     it('lets a manager choose a custom work item type', async () => {
@@ -829,6 +1002,8 @@ describe('ProjectDetailPage flows', () => {
                     status: 'pending',
                     priority: 'medium',
                     due_date: null,
+                    checklist: [],
+                    blocked_by_ids: null,
                     assignee_ids: [],
                 },
             );

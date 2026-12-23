@@ -1,18 +1,27 @@
 import { useState, useRef, useEffect } from 'react';
+import { api } from '../lib/api';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/useAuth';
-import { LogOut, LayoutDashboard, FileText, Briefcase, Shield, ChevronDown, User as UserIcon, Check, X } from 'lucide-react';
+import { LogOut, LayoutDashboard, FileText, Briefcase, Shield, ChevronDown, User as UserIcon, ContactRound, BookOpen, Banknote, BellRing, Clock } from 'lucide-react';
 import { Logo } from './Logo';
 import { NotificationBell } from './NotificationBell';
 
 export function Navbar() {
-    const { user, isAdmin, isTeamLead, canAccessAdminPortal, isDelegatedAdmin, logout, setName } = useAuth();
+    const { user, isAdmin, isTeamLead, canAccessAdminPortal, isDelegatedAdmin, hasAdminScope, logout, setName } = useAuth();
+    const [hasTrustAccount, setHasTrustAccount] = useState(false);
     const location = useLocation();
+    const canAccessCrm = hasAdminScope('manage_crm');
+    // Drawdowns are for people who hold a trust, plus whoever reviews or
+    // administers them. Everyone else has nothing to see there.
+    const canAccessDrawdowns = hasTrustAccount
+        || hasAdminScope('review_drawdowns')
+        || hasAdminScope('manage_trust_accounts');
 
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [isEditingName, setIsEditingName] = useState(false);
     const [editNameValue, setEditNameValue] = useState(user?.name || '');
     const [isSavingName, setIsSavingName] = useState(false);
+    const [nameError, setNameError] = useState<string | null>(null);
     const [imageError, setImageError] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
     const editNameInputId = 'account-name-input';
@@ -44,52 +53,66 @@ export function Navbar() {
             return;
         }
         setIsSavingName(true);
+        setNameError(null);
         try {
             await setName(editNameValue.trim());
             setIsEditingName(false);
         } catch (err) {
-            console.error(err);
+            setNameError(err instanceof Error ? err.message : 'Your name could not be saved.');
         } finally {
             setIsSavingName(false);
         }
     };
 
+    useEffect(() => {
+        let cancelled = false;
+        void api.getMyTrustAccount()
+            .then((account) => { if (!cancelled) setHasTrustAccount(Boolean(account)); })
+            .catch(() => { /* no trust, or not signed in yet — leave the link hidden */ });
+        return () => { cancelled = true; };
+    }, []);
+
     const isActive = (path: string) => location.pathname === path || location.pathname.startsWith(path + '/');
 
     return (
-        <header className="navbar-wrapper">
+        <header className="navbar-wrapper" style={{ background: 'var(--color-dark-bg)', borderBottom: '1px solid #333' }}>
             <a href="#main-content" className="skip-link">Skip to main content</a>
-            {/* Top Brand Header (Gold) */}
-            <div style={{ background: 'var(--color-primary-gold)', padding: '0.75rem 0', color: 'var(--color-text-primary)' }}>
-                <div className="container flex items-center justify-between">
-                    <Link to="/dashboard" className="flex items-center gap-3 decoration-none" aria-label="Go to dashboard">
-                        <Logo size={50} style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.1))' }} />
-                        <div>
-                            <h1 style={{
-                                fontSize: '1.5rem',
-                                margin: 0,
-                                lineHeight: 1,
-                                fontFamily: 'var(--font-heading)',
-                                fontWeight: 700,
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.05em'
-                            }}>
-                                Guardian's Embrace
-                            </h1>
-                            <p style={{
-                                margin: 0,
-                                fontSize: '0.8rem',
-                                fontWeight: 600,
-                                opacity: 0.8,
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.1em'
-                            }}>
-                                Volunteer Portal
-                            </p>
-                        </div>
+            <div className="container flex items-center justify-between" style={{ padding: '0' }}>
+                <div className="flex items-center gap-4">
+                    <Link to="/dashboard" className="flex items-center gap-2 decoration-none" aria-label="Go to dashboard" style={{ padding: '0.5rem 0' }}>
+                        <Logo size={24} style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.1))' }} />
+                        <h1 style={{
+                            fontSize: '1rem',
+                            margin: 0,
+                            lineHeight: 1,
+                            fontFamily: 'var(--font-heading)',
+                            fontWeight: 700,
+                            color: 'var(--color-primary-gold)',
+                            letterSpacing: '0.02em'
+                        }}>
+                            Guardian's Embrace
+                        </h1>
                     </Link>
 
-                    {/* User Profile Dropdown */}
+                    <nav aria-label="Primary" className="flex items-center hidden-mobile" style={{ marginLeft: '1rem' }}>
+                        <NavLink to="/dashboard" icon={<LayoutDashboard size={14} />} label="Dashboard" active={isActive('/dashboard')} />
+                        <NavLink to="/projects" icon={<Briefcase size={14} />} label="Projects" active={isActive('/projects')} />
+                        {canAccessCrm && <NavLink to="/crm" icon={<ContactRound size={14} />} label="CRM" active={isActive('/crm')} />}
+                        <NavLink to="/submissions" icon={<FileText size={14} />} label="Submissions" active={isActive('/submissions')} />
+                        <NavLink to="/timesheet" icon={<Clock size={14} />} label="Timesheet" active={isActive('/timesheet') || isActive('/timesheets')} />
+                        {canAccessDrawdowns && <NavLink to="/drawdowns" icon={<Banknote size={14} />} label="Drawdowns" active={isActive('/drawdowns')} />}
+                        {canAccessAdminPortal && (
+                            <>
+                                <div style={{ width: 1, height: 16, background: 'rgba(255,255,255,0.1)', margin: '0 0.5rem' }}></div>
+                                <NavLink to="/admin" icon={<Shield size={14} />} label="Admin" active={location.pathname.startsWith('/admin')} />
+                            </>
+                        )}
+                    </nav>
+                </div>
+
+                <div className="flex items-center gap-2">
+                    <NotificationBell />
+                    
                     {user && (
                         <div className="relative" ref={dropdownRef} style={{ position: 'relative' }}>
                             <button
@@ -105,29 +128,26 @@ export function Navbar() {
                                 style={{
                                     display: 'flex',
                                     alignItems: 'center',
-                                    gap: '0.75rem',
-                                    background: isDropdownOpen ? 'rgba(0,0,0,0.05)' : 'transparent',
+                                    gap: '0.5rem',
+                                    background: isDropdownOpen ? 'rgba(255,255,255,0.05)' : 'transparent',
                                     border: 'none',
-                                    padding: '0.35rem 0.5rem 0.35rem 1rem',
-                                    borderRadius: '50px',
+                                    padding: '0.25rem 0.5rem',
+                                    borderRadius: 'var(--radius-sm)',
                                     cursor: 'pointer',
-                                    transition: 'all 0.2s ease'
+                                    transition: 'all 0.15s ease'
                                 }}
                             >
-                                <div className="text-right hidden-mobile">
-                                    <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--color-dark-bg)', margin: 0, padding: 0 }}>{user.name}</div>
-                                    <div style={{ fontSize: '0.75rem', opacity: 0.8, color: 'var(--color-dark-bg)', marginTop: '-2px' }}>
-                                        {isAdmin ? 'Administrator' : isDelegatedAdmin ? 'Delegated Admin' : isTeamLead ? 'Team Lead' : 'Volunteer'}
-                                    </div>
-                                </div>
                                 {user.picture && !imageError ? (
-                                    <img src={user.picture} alt={user.name} referrerPolicy="no-referrer" onError={() => setImageError(true)} style={{ width: 40, height: 40, borderRadius: '50%', border: '2px solid rgba(0,0,0,0.1)', objectFit: 'cover' }} />
+                                    <img src={user.picture} alt={user.name} referrerPolicy="no-referrer" onError={() => setImageError(true)} style={{ width: 24, height: 24, borderRadius: '4px', objectFit: 'cover' }} />
                                 ) : (
-                                    <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--color-dark-bg)', color: 'var(--color-primary-gold)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '1.2rem', border: '2px solid rgba(0,0,0,0.1)' }}>
+                                    <div style={{ width: 24, height: 24, borderRadius: '4px', background: 'var(--color-primary-gold)', color: 'var(--color-dark-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '0.8rem' }}>
                                         {user.name.charAt(0).toUpperCase()}
                                     </div>
                                 )}
-                                <ChevronDown size={16} style={{ color: 'var(--color-dark-bg)', transition: 'transform 0.2s', transform: isDropdownOpen ? 'rotate(180deg)' : 'none' }} />
+                                <div className="text-left hidden-mobile" style={{ maxWidth: '100px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    <span style={{ fontWeight: 600, fontSize: '0.8rem', color: '#fff' }}>{user.name.split(' ')[0]}</span>
+                                </div>
+                                <ChevronDown size={14} style={{ color: 'rgba(255,255,255,0.6)', transition: 'transform 0.2s', transform: isDropdownOpen ? 'rotate(180deg)' : 'none' }} />
                             </button>
 
                             {/* Dropdown Menu */}
@@ -135,81 +155,63 @@ export function Navbar() {
                                 <div
                                     id="user-menu"
                                     role="menu"
-                                    aria-label="Account menu"
                                     style={{
                                     position: 'absolute',
                                     top: 'calc(100% + 0.5rem)',
                                     right: 0,
-                                    width: '280px',
-                                    background: 'var(--color-bg-primary)',
-                                    borderRadius: 'var(--radius-lg)',
-                                    boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-                                    overflow: 'hidden',
-                                    zIndex: 50,
+                                    width: '240px',
+                                    background: 'var(--color-surface-bg)',
+                                    borderRadius: 'var(--radius-md)',
+                                    boxShadow: 'var(--shadow-lg)',
                                     border: '1px solid var(--color-border)',
-                                    animation: 'slideUp 0.15s ease-out'
+                                    zIndex: 50
                                     }}
                                 >
-                                    <div style={{ padding: '1rem', borderBottom: '1px solid var(--color-border)', background: 'var(--color-bg-secondary)' }}>
-                                        <p style={{ margin: '0 0 0.25rem 0', fontSize: '0.75rem', color: 'var(--color-text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Signed in as</p>
-                                        <p style={{ margin: 0, fontWeight: 600, color: 'var(--color-text-primary)' }}>{user.email}</p>
+                                    <div style={{ padding: '0.75rem', borderBottom: '1px solid var(--color-border)', background: 'var(--color-background)' }}>
+                                        <p style={{ margin: 0, fontWeight: 600, fontSize: '0.85rem' }}>{user.email}</p>
+                                        <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
+                                            {isAdmin ? 'Administrator' : isDelegatedAdmin ? 'Delegated Admin' : isTeamLead ? 'Team Lead' : 'Volunteer'}
+                                        </p>
                                     </div>
 
                                     <div style={{ padding: '0.5rem' }}>
                                         {isEditingName ? (
                                             <div style={{ padding: '0.5rem' }}>
-                                                <label htmlFor={editNameInputId} style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--color-text-secondary)' }}>Update Full Name</label>
+                                                <label htmlFor={editNameInputId} style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.3rem', color: 'var(--color-text-secondary)' }}>
+                                                    Your full name
+                                                </label>
                                                 <input
                                                     id={editNameInputId}
                                                     value={editNameValue}
-                                                    onChange={(e) => setEditNameValue(e.target.value)}
+                                                    onChange={(e) => { setEditNameValue(e.target.value); setNameError(null); }}
+                                                    onKeyDown={(e) => { if (e.key === 'Enter') void handleSaveName(); }}
+                                                    maxLength={100}
+                                                    aria-invalid={nameError ? true : undefined}
+                                                    aria-describedby={`${editNameInputId}-hint`}
                                                     autoFocus
-                                                    style={{ width: '100%', padding: '0.6rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', marginBottom: '0.75rem', boxSizing: 'border-box', outline: 'none' }}
+                                                    style={{ width: '100%', padding: '0.4rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)', marginBottom: '0.5rem', boxSizing: 'border-box', outline: 'none', fontSize: '0.8rem' }}
                                                 />
-                                                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                                    <button
-                                                        type="button"
-                                                        role="menuitem"
-                                                        onClick={handleSaveName}
-                                                        disabled={isSavingName || editNameValue.trim().length < 2}
-                                                        style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem', background: 'var(--color-primary-gold)', color: 'var(--color-dark-bg)', border: 'none', padding: '0.5rem', borderRadius: 'var(--radius-md)', fontWeight: 600, cursor: 'pointer', opacity: isSavingName || editNameValue.trim().length < 2 ? 0.6 : 1 }}
-                                                    >
-                                                        {isSavingName ? 'Saving...' : <><Check size={14} /> Save</>}
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        role="menuitem"
-                                                        onClick={() => { setIsEditingName(false); setEditNameValue(user.name); }}
-                                                        style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem', background: 'var(--color-bg-secondary)', color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)', padding: '0.5rem', borderRadius: 'var(--radius-md)', fontWeight: 600, cursor: 'pointer' }}
-                                                    >
-                                                        <X size={14} /> Cancel
-                                                    </button>
+                                                <p id={`${editNameInputId}-hint`} role={nameError ? 'alert' : undefined} style={{ margin: '0 0 0.5rem', fontSize: '0.72rem', color: nameError ? 'var(--color-error)' : 'var(--color-text-muted)' }}>
+                                                    {nameError ?? 'Shown on your timesheets, so use your legal name.'}
+                                                </p>
+                                                <div style={{ display: 'flex', gap: '0.25rem' }}>
+                                                    <button type="button" onClick={handleSaveName} disabled={isSavingName} style={{ flex: 1, padding: '0.25rem', background: 'var(--color-primary-gold)', border: 'none', borderRadius: 'var(--radius-sm)', fontSize: '0.75rem', cursor: 'pointer' }}>Save</button>
+                                                    <button type="button" onClick={() => { setIsEditingName(false); setNameError(null); }} style={{ flex: 1, padding: '0.25rem', background: 'transparent', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', fontSize: '0.75rem', cursor: 'pointer' }}>Cancel</button>
                                                 </div>
                                             </div>
                                         ) : (
                                             <>
-                                                <button
-                                                    type="button"
-                                                    role="menuitem"
-                                                    onClick={() => { setIsEditingName(true); setEditNameValue(user.name); }}
-                                                    style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1rem', background: 'transparent', border: 'none', color: 'var(--color-text-primary)', textAlign: 'left', cursor: 'pointer', borderRadius: 'var(--radius-md)', transition: 'background 0.2s', fontWeight: 500 }}
-                                                    onMouseOver={(e) => e.currentTarget.style.background = 'var(--color-bg-secondary)'}
-                                                    onMouseOut={(e) => e.currentTarget.style.background = 'transparent'}
-                                                >
-                                                    <UserIcon size={16} style={{ color: 'var(--color-text-secondary)' }} /> Edit Profile Name
+                                                <Link to="/guide" role="menuitem" onClick={() => setIsDropdownOpen(false)} style={{ width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem', background: 'transparent', border: 'none', color: 'var(--color-text-primary)', textAlign: 'left', cursor: 'pointer', fontSize: '0.8rem', borderRadius: 'var(--radius-sm)', textDecoration: 'none' }}>
+                                                    <BookOpen size={14} /> Guide &amp; Updates
+                                                </Link>
+                                                <Link to="/settings/notifications" role="menuitem" onClick={() => setIsDropdownOpen(false)} style={{ width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem', background: 'transparent', border: 'none', color: 'var(--color-text-primary)', textAlign: 'left', cursor: 'pointer', fontSize: '0.8rem', borderRadius: 'var(--radius-sm)', textDecoration: 'none' }}>
+                                                    <BellRing size={14} /> Notification settings
+                                                </Link>
+                                                <button type="button" onClick={() => { setIsEditingName(true); setEditNameValue(user.name); setNameError(null); }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem', background: 'transparent', border: 'none', color: 'var(--color-text-primary)', textAlign: 'left', cursor: 'pointer', fontSize: '0.8rem', borderRadius: 'var(--radius-sm)' }}>
+                                                    <UserIcon size={14} /> Edit Name
                                                 </button>
-
-                                                <div style={{ height: 1, background: 'var(--color-border)', margin: '0.5rem 0' }} />
-
-                                                <button
-                                                    type="button"
-                                                    role="menuitem"
-                                                    onClick={logout}
-                                                    style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 1rem', background: 'transparent', border: 'none', color: 'var(--color-error)', textAlign: 'left', cursor: 'pointer', borderRadius: 'var(--radius-md)', transition: 'background 0.2s', fontWeight: 500 }}
-                                                    onMouseOver={(e) => e.currentTarget.style.background = 'var(--color-error-bg)'}
-                                                    onMouseOut={(e) => e.currentTarget.style.background = 'transparent'}
-                                                >
-                                                    <LogOut size={16} /> Sign Out
+                                                <button type="button" onClick={logout} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem', background: 'transparent', border: 'none', color: 'var(--color-error)', textAlign: 'left', cursor: 'pointer', fontSize: '0.8rem', borderRadius: 'var(--radius-sm)' }}>
+                                                    <LogOut size={14} /> Sign Out
                                                 </button>
                                             </>
                                         )}
@@ -220,26 +222,26 @@ export function Navbar() {
                     )}
                 </div>
             </div>
-
-            {/* Bottom Navigation Bar (Dark) */}
-            <nav aria-label="Primary" style={{ background: 'var(--color-dark-bg)', padding: '0' }}>
-                <div className="container flex items-center justify-between">
-                    <div className="flex items-center">
-                        <NavLink to="/dashboard" icon={<LayoutDashboard size={18} />} label="Dashboard" active={isActive('/dashboard')} />
-                        <NavLink to="/projects" icon={<Briefcase size={18} />} label="Projects" active={isActive('/projects')} />
-                        <NavLink to="/submissions" icon={<FileText size={18} />} label={<><span className="hidden-mobile">My </span>Submissions</>} active={isActive('/submissions')} />
-
-                        {canAccessAdminPortal && (
-                            <>
-                                <div className="hidden-mobile" style={{ width: 1, height: 24, background: 'rgba(255,255,255,0.1)', margin: '0 0.5rem' }}></div>
-                                <NavLink to="/admin" icon={<Shield size={18} />} label={<>Admin<span className="hidden-mobile"> Portal</span></>} active={location.pathname.startsWith('/admin')} />
-                            </>
-                        )}
-                    </div>
-
-                    <NotificationBell />
+            
+            {/* Mobile Nav */}
+            <nav aria-label="Mobile Navigation" className="mobile-only-nav" style={{ background: 'var(--color-dark-bg)', padding: '0', borderTop: '1px solid #333' }}>
+                <div className="container flex items-center justify-between" style={{ overflowX: 'auto' }}>
+                    <NavLink to="/dashboard" icon={<LayoutDashboard size={14} />} label="Dashboard" active={isActive('/dashboard')} />
+                    <NavLink to="/projects" icon={<Briefcase size={14} />} label="Projects" active={isActive('/projects')} />
+                    {canAccessCrm && <NavLink to="/crm" icon={<ContactRound size={14} />} label="CRM" active={isActive('/crm')} />}
+                    <NavLink to="/submissions" icon={<FileText size={14} />} label="Submissions" active={isActive('/submissions')} />
+                    <NavLink to="/timesheet" icon={<Clock size={14} />} label="Timesheet" active={isActive('/timesheet') || isActive('/timesheets')} />
+                    {canAccessDrawdowns && <NavLink to="/drawdowns" icon={<Banknote size={14} />} label="Drawdowns" active={isActive('/drawdowns')} />}
+                    {canAccessAdminPortal && (
+                        <NavLink to="/admin" icon={<Shield size={14} />} label="Admin" active={location.pathname.startsWith('/admin')} />
+                    )}
                 </div>
             </nav>
+            <style>{`
+                @media (min-width: 768px) {
+                    .mobile-only-nav { display: none; }
+                }
+            `}</style>
         </header>
     );
 }

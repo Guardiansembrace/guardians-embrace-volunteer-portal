@@ -25,6 +25,11 @@ if (Test-Path $zipPath) {
 Ensure-Directory $stageDir
 
 Write-Info 'Installing Lambda runtime dependencies'
+# pip writes non-fatal notices (deprecations, yanked versions) to stderr. Under
+# $ErrorActionPreference = 'Stop' those get promoted to terminating errors even
+# when pip exits 0, so relax the preference here and gate on the real exit code.
+$previousErrorActionPreference = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 & $PythonExecutable -m pip install `
     --upgrade `
     --target $stageDir `
@@ -32,7 +37,12 @@ Write-Info 'Installing Lambda runtime dependencies'
     --implementation cp `
     --python-version 311 `
     --only-binary=:all: `
-    -r $requirementsPath | Out-Host
+    -r $requirementsPath 2>&1 | Out-Host
+$pipExitCode = $LASTEXITCODE
+$ErrorActionPreference = $previousErrorActionPreference
+if ($pipExitCode -ne 0) {
+    throw "pip install for the Lambda package failed with exit code $pipExitCode"
+}
 
 Write-Info 'Copying backend application code into the Lambda staging directory'
 Copy-Item -Recurse -Force (Join-Path $repoRoot 'backend\app') (Join-Path $stageDir 'app')

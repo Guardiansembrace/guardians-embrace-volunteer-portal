@@ -55,6 +55,39 @@ def _serialize_join_request(join_request: ProjectJoinRequest) -> ProjectJoinRequ
     )
 
 
+async def _join_request_recipients(
+    project: Project,
+    requester: User,
+    request_type: ProjectJoinRequestType = ProjectJoinRequestType.ACCESS,
+) -> list[User]:
+    """
+    Who is told about a new project request.
+
+    An access request is the lead's call, so only the active lead hears about it,
+    with admins as the fallback when there is no lead. A request to take over as
+    lead or to delete the project concerns the lead personally, so admins are
+    always told as well.
+    """
+    from app.models.user import UserRole
+
+    lead = None
+    if project.lead:
+        lead = project.lead if isinstance(project.lead, User) else await User.get(project.lead.ref.id)
+        if not (lead and lead.is_active and str(lead.id) != str(requester.id)):
+            lead = None
+
+    if lead and request_type == ProjectJoinRequestType.ACCESS:
+        return [lead]
+
+    admins = await User.find(User.role == UserRole.ADMIN, User.is_active == True).to_list()  # noqa: E712
+    recipients = [lead] if lead else []
+    recipients += [
+        admin for admin in admins
+        if str(admin.id) != str(requester.id) and (not lead or str(admin.id) != str(lead.id))
+    ]
+    return recipients
+
+
 async def _get_join_request_or_404(project_id: str, join_request_id: str) -> ProjectJoinRequest:
     try:
         join_request_object_id = PydanticObjectId(join_request_id)
@@ -136,26 +169,21 @@ async def create_project_join_request(
     )
     await join_request.create()
 
-    # Notify project lead and admins of the new request
+    # The project lead decides join requests, so they are told. Admins are only
+    # told when there is no active lead to do it — copying every admin on every
+    # request made this over half of all notifications, most never read.
+    from app.core.notifications import fan_out, notify_join_request_received
+
+    recipients: list[User] = []
     try:
-        from app.core.notifications import notify_join_request_received
-        from app.models.user import UserRole
-        import asyncio
+        recipients = await _join_request_recipients(project, current_user, join_request_in.request_type)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning("Failed to build join_request_received recipient list", exc_info=True)
 
-        recipients: list[User] = []
-        if project.lead:
-            lead = project.lead if isinstance(project.lead, User) else await User.get(project.lead.ref.id)
-            if lead and lead.is_active and str(lead.id) != str(current_user.id):
-                recipients.append(lead)
-
-        admins = await User.find(User.role == UserRole.ADMIN, User.is_active == True).to_list()
-        seen_ids = {str(r.id) for r in recipients}
-        for admin in admins:
-            if str(admin.id) not in seen_ids and str(admin.id) != str(current_user.id):
-                recipients.append(admin)
-
-        for recipient in recipients:
-            asyncio.create_task(notify_join_request_received(
+    await fan_out(
+        (
+            notify_join_request_received(
                 admin_user_id=str(recipient.id),
                 admin_name=recipient.name,
                 admin_email=recipient.email,
@@ -165,12 +193,11 @@ async def create_project_join_request(
                 request_type=join_request_in.request_type.value,
                 join_request_id=str(join_request.id),
                 notif_pref=recipient.notif_join_request_received,
-            ))
-    except Exception:
-        import logging
-        logging.getLogger(__name__).warning(
-            "Failed to queue join_request_received notifications for project %s", project_id, exc_info=True
-        )
+            )
+            for recipient in recipients
+        ),
+        "join_request_received",
+    )
 
     return _serialize_join_request(join_request)
 
@@ -190,10 +217,9 @@ async def review_project_join_request(
     project = await _get_project_or_404(project_id, fetch_links=True)
     has_project_management_access = await _has_project_management_access(current_user)
     join_request = await _get_join_request_or_404(project_id, join_request_id)
-    if join_request.request_type == ProjectJoinRequestType.DELETE:
-        if not _has_direct_delete_access(current_user, has_project_management_access):
-            raise HTTPException(status_code=403, detail="Direct project deletion access required")
-    elif not can_manage_project_work(project, current_user, operations_override=has_project_management_access):
+    # Project leads and operations users can review every request type for their
+    # board, including deletion requests (approving one deletes the project).
+    if not can_manage_project_work(project, current_user, operations_override=has_project_management_access):
         raise HTTPException(status_code=403, detail="Project management access required")
 
     if join_request.status != ProjectJoinRequestStatus.PENDING:
@@ -239,26 +265,27 @@ async def review_project_join_request(
 
     await join_request.save()
 
-    # Notify the requester of the decision
-    if join_request.request_type != ProjectJoinRequestType.DELETE:
-        try:
-            requester = await User.get(join_request.user_id)
-            if requester:
-                from app.core.notifications import notify_join_request_reviewed
-                import asyncio
-                asyncio.create_task(notify_join_request_reviewed(
-                    requester_user_id=str(join_request.user_id),
-                    requester_name=requester.name,
-                    requester_email=requester.email,
-                    project_name=project.name,
-                    project_id=str(project.id),
-                    approved=review_in.status == ProjectJoinRequestStatus.APPROVED,
-                    notif_pref=requester.notif_join_request_reviewed,
-                ))
-        except Exception:
-            import logging
-            logging.getLogger(__name__).warning(
-                "Failed to queue join_request_reviewed notification for %s", join_request_id, exc_info=True
+    # Notify the requester of the decision. Approved deletion requests return
+    # earlier (the project is gone), so this covers access/lead reviews and any
+    # declined request, including declined deletion requests.
+    try:
+        requester = await User.get(join_request.user_id)
+        if requester:
+            from app.core.notifications import notify_join_request_reviewed
+            await notify_join_request_reviewed(
+                requester_user_id=str(join_request.user_id),
+                requester_name=requester.name,
+                requester_email=requester.email,
+                project_name=project.name,
+                project_id=str(project.id),
+                approved=review_in.status == ProjectJoinRequestStatus.APPROVED,
+                notif_pref=requester.notif_join_request_reviewed,
+                request_type=join_request.request_type.value,
             )
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning(
+            "Failed to send join_request_reviewed notification for %s", join_request_id, exc_info=True
+        )
 
     return _serialize_join_request(join_request)

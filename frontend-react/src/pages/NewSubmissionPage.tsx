@@ -8,7 +8,7 @@ import FileUpload from '../components/FileUpload';
 import CommentSection from '../components/CommentSection';
 
 import { Navbar, Footer } from '../components/Layout';
-import { Card, CardHeader, CardTitle, Button, Input, Textarea, LoadingSpinner } from '../components/ui';
+import { Card, CardHeader, CardTitle, Button, Input, Textarea, LoadingSpinner, InfoTooltip } from '../components/ui';
 import { ArrowLeft, Plus, Trash2, Save, Send, Link as LinkIcon, Clock, CheckCircle, Edit3, ExternalLink, Tag, Zap, ChevronDown } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 
@@ -167,6 +167,26 @@ export default function NewSubmissionPage() {
     // Check if submission is editable (draft or submitted within window)
     const canEditSubmission = canEdit && (!submission || submission.status !== 'reviewed');
     const selectedProject = projects.find((project) => project.id === selectedProjectId) || null;
+
+    // The week's logged shifts for this project, shown beside the weekly
+    // update's hours so the two can be compared at a glance.
+    const timesheetWeek = weekInfo ? weekInfo.week_start.slice(0, 10) : null;
+    const [timesheetHours, setTimesheetHours] = useState<{ key: string; approved: number; pending: number } | null>(null);
+    useEffect(() => {
+        if (!timesheetWeek || !selectedProjectId || !weekInfo) return;
+        let cancelled = false;
+        const key = `${timesheetWeek}:${selectedProjectId}`;
+        api.getMyTimeEntries(timesheetWeek, weekInfo.week_end.slice(0, 10))
+            .then((entries) => {
+                if (cancelled) return;
+                const mine = entries.filter((e) => e.project_id === selectedProjectId);
+                const sum = (status: string) => mine.filter((e) => e.status === status).reduce((acc, e) => acc + e.minutes, 0);
+                setTimesheetHours({ key, approved: sum('approved'), pending: sum('pending') });
+            })
+            .catch(() => { /* the timesheet is a reference here; the update works without it */ });
+        return () => { cancelled = true; };
+    }, [timesheetWeek, selectedProjectId, weekInfo]);
+    const currentTimesheetHours = timesheetHours && timesheetHours.key === `${timesheetWeek}:${selectedProjectId}` ? timesheetHours : null;
 
     // Fetch all non-finished project board items whenever the project changes (edit mode only)
     useEffect(() => {
@@ -745,6 +765,41 @@ export default function NewSubmissionPage() {
         }
     };
 
+    const handleAutoSaveForUpload = async (): Promise<string | null> => {
+        if (!selectedProjectId) return null;
+        if (submission?.id) return submission.id;
+        try {
+            const payload = quickMode
+                ? {
+                    project_id: selectedProjectId,
+                    week_id: targetWeekId,
+                    past_work: quickSummary.trim() ? [{ description: quickSummary, hours: quickHours || 0 }] : [],
+                    present_work: [] as WorkEntry[],
+                    future_work: [] as WorkEntry[],
+                    blockers: blockers || undefined,
+                    notes: notes || undefined,
+                }
+                : {
+                    project_id: selectedProjectId,
+                    week_id: targetWeekId,
+                    past_work: prepareEntries(pastWork),
+                    present_work: prepareEntries(presentWork),
+                    future_work: prepareEntries(futureWork),
+                    blockers: blockers || undefined,
+                    notes: notes || undefined,
+                    custom_responses: prepareCustomResponses(),
+                };
+            const result = await api.createOrUpdateSubmission(payload);
+            setSubmission(result);
+            syncWeekStateAfterSave(result);
+            void refreshUser();
+            clearAutosave();
+            return result.id;
+        } catch {
+            return null;
+        }
+    };
+
     const handleSubmit = async () => {
         if (!selectedProjectId) {
             setError('Choose a project before submitting this update.');
@@ -941,7 +996,17 @@ export default function NewSubmissionPage() {
                                 <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                     Credited
                                 </span>
+                                <InfoTooltip content="Only completed work (Past Work) is credited toward your total. In-progress hours are credited once you log them as done in a later week." />
                             </div>
+                            {currentTimesheetHours && timesheetWeek && (
+                                <>
+                                    <span style={{ color: 'var(--color-border)', fontSize: '1.1rem', lineHeight: 1 }}>|</span>
+                                    <Link to={`/timesheet?week=${timesheetWeek}`} style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
+                                        Timesheet: {(currentTimesheetHours.approved / 60).toFixed(1)}h approved
+                                        {currentTimesheetHours.pending > 0 && `, ${(currentTimesheetHours.pending / 60).toFixed(1)}h awaiting approval`}
+                                    </Link>
+                                </>
+                            )}
                             {isEditing && hoursValidationMessage && (
                                 <span style={{ marginLeft: 'auto', fontSize: '0.78rem', fontWeight: 600, color: 'var(--color-error)', background: 'var(--color-error-bg)', padding: '0.2rem 0.55rem', borderRadius: '0.25rem' }}>
                                     {hoursValidationMessage}
@@ -952,9 +1017,9 @@ export default function NewSubmissionPage() {
                                     {descriptionAsHoursHint}
                                 </span>
                             )}
-                            {isEditing && !hoursValidationMessage && !descriptionAsHoursHint && (
+                            {(!isEditing || (!hoursValidationMessage && !descriptionAsHoursHint)) && (
                                 <span style={{ marginLeft: 'auto', fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>
-                                    Past + Present = Reported · Past only = Credited
+                                    Reported = all hours logged · Credited = completed work only
                                 </span>
                             )}
                         </div>
@@ -1508,8 +1573,9 @@ export default function NewSubmissionPage() {
                                         projectId={selectedProjectId || undefined}
                                         submissionId={submission?.id}
                                         sourceType="submission"
-                                        disabled={!submission?.id}
-                                        disabledMessage="Save this submission as a draft first, then attach files so they stay linked to the submission and project."
+                                        disabled={!selectedProjectId}
+                                        disabledMessage="Select a project above before attaching files."
+                                        onBeforeUpload={selectedProjectId && !submission?.id ? handleAutoSaveForUpload : undefined}
                                     />
                                 </>
                             )}

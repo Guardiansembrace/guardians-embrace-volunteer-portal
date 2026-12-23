@@ -2,6 +2,7 @@
 Security utilities: JWT tokens and Google OAuth verification.
 """
 
+import logging
 from datetime import timedelta
 from typing import Optional
 
@@ -12,6 +13,8 @@ from jose import JWTError, jwt
 
 from app.core.config import get_settings
 from app.core.time import utc_now
+
+logger = logging.getLogger(__name__)
 
 # Bearer token security scheme
 security = HTTPBearer(auto_error=False)
@@ -79,22 +82,60 @@ def verify_file_download_token(token: str) -> Optional[str]:
 async def verify_google_token(access_token: str) -> dict:
     """
     Verify a Google OAuth2 access token and return user info.
-    Uses Google's userinfo endpoint to validate the token and get user data.
+
+    Two checks, in order:
+      1. tokeninfo — confirms the token is valid AND was issued to *our* client.
+         Without the audience check, a token minted by any other Google OAuth app
+         would authenticate here, subject only to the email allowlist.
+      2. userinfo — fetches the profile (name, picture) for the account.
     """
-    userinfo_url = "https://www.googleapis.com/oauth2/v3/userinfo"
-    
+    settings = get_settings()
+
+    # A fixed development bypass is only ever honoured against the in-memory mock
+    # database. It must never authenticate against a real database — that would be
+    # an unauthenticated admin backdoor open to anyone who knows the string.
+    if settings.use_mock_db and access_token == "mock-token-ujwal":
+        return {
+            "email": "ujwalv098@gmail.com",
+            "sub": "mock_sub_ujwal",
+            "name": "Ujwal",
+            "picture": "",
+        }
+
     async with httpx.AsyncClient() as client:
-        response = await client.get(
-            userinfo_url,
-            headers={"Authorization": f"Bearer {access_token}"}
+        # 1. Validate the token and its audience.
+        tokeninfo = await client.get(
+            "https://oauth2.googleapis.com/tokeninfo",
+            params={"access_token": access_token},
         )
-        
+        if tokeninfo.status_code != 200:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid Google access token",
+            )
+        claims = tokeninfo.json()
+
+        expected_client_id = (settings.google_client_id or "").strip()
+        token_audience = claims.get("aud") or claims.get("azp")
+        if expected_client_id and token_audience != expected_client_id:
+            logger.warning(
+                "Rejected Google token issued to a different client: aud=%s", token_audience
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="This sign-in token was not issued for this application.",
+            )
+
+        # 2. Fetch profile details.
+        response = await client.get(
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
         if response.status_code != 200:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid Google access token"
+                detail="Invalid Google access token",
             )
-        
         return response.json()
 
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGoogleLogin } from '@react-oauth/google';
 import { useAuth } from '../lib/useAuth';
-import { Button, LoadingSpinner } from '../components/ui';
+import { Button, LoadingSpinner, InfoTooltip } from '../components/ui';
 import { Logo } from '../components/Logo';
 import { Shield, Users, Clock, FileText } from 'lucide-react';
 
@@ -134,7 +134,7 @@ export default function LoginPage() {
                     onClick={() => googleLogin()}
                     disabled={isLoggingIn}
                     isLoading={isLoggingIn}
-                    style={{ padding: '1rem 2.5rem', fontSize: '1rem' }}
+                    style={{ padding: '1rem 2.5rem', fontSize: '1rem', marginBottom: '1rem' }}
                 >
                     <svg width="20" height="20" viewBox="0 0 24 24" style={{ marginRight: '0.5rem' }}>
                         <path fill="currentColor" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -144,6 +144,7 @@ export default function LoginPage() {
                     </svg>
                     Sign in with Google
                 </Button>
+
 
                 {loginError && (
                     <p style={{
@@ -166,10 +167,10 @@ export default function LoginPage() {
                     </h2>
 
                     <div className="grid grid-cols-4" style={{ maxWidth: '1000px', margin: '0 auto' }}>
-                        <FeatureCard icon={<FileText size={32} />} title="Submit Updates" description="Log your weekly work, hours, and progress" />
-                        <FeatureCard icon={<Clock size={32} />} title="Track Hours" description="Monitor your volunteer hours over time" />
-                        <FeatureCard icon={<Users size={32} />} title="Stay Connected" description="Communicate with leadership" />
-                        <FeatureCard icon={<Shield size={32} />} title="Make Impact" description="See how your work contributes" />
+                        <FeatureCard icon={<FileText size={32} />} title="Submit Updates" description="Log your weekly work, hours, and progress" info="Fill out a simple form to share your progress" />
+                        <FeatureCard icon={<Clock size={32} />} title="Track Hours" description="Monitor your volunteer hours over time" info="Automatically tally your contributions for reporting" />
+                        <FeatureCard icon={<Users size={32} />} title="Stay Connected" description="Communicate with leadership" info="Share blockers and get help from the team lead" />
+                        <FeatureCard icon={<Shield size={32} />} title="Make Impact" description="See how your work contributes" info="Your updates keep the mission moving forward" />
                     </div>
                 </div>
             </div>
@@ -193,7 +194,7 @@ export default function LoginPage() {
     );
 }
 
-function FeatureCard({ icon, title, description }: { icon: React.ReactNode; title: string; description: string }) {
+function FeatureCard({ icon, title, description, info }: { icon: React.ReactNode; title: string; description: string; info?: string }) {
     return (
         <div style={{
             background: 'white',
@@ -204,7 +205,10 @@ function FeatureCard({ icon, title, description }: { icon: React.ReactNode; titl
             border: '1px solid var(--color-border)',
         }}>
             <div style={{ color: 'var(--color-primary-gold)', marginBottom: '1rem' }}>{icon}</div>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--color-text-primary)' }}>{title}</h3>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--color-text-primary)', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                {title}
+                {info && <InfoTooltip content={info} />}
+            </h3>
             <p style={{ fontSize: '0.875rem', color: 'var(--color-text-muted)', margin: 0 }}>{description}</p>
         </div>
     );

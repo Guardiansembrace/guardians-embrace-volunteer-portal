@@ -4,7 +4,9 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from beanie import Document, Indexed
+from beanie import Indexed
+
+from app.models.base import BaseDocument
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.time import utc_now
@@ -18,7 +20,7 @@ class ProjectFileSourceType(str, Enum):
     WORK_ITEM = "work_item"
 
 
-class ProjectFile(Document):
+class ProjectFile(BaseDocument):
     """Metadata record for a file associated with a project context."""
 
     project_id: Indexed(str)

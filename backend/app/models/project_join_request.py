@@ -2,7 +2,9 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from beanie import Document, PydanticObjectId
+from beanie import PydanticObjectId
+
+from app.models.base import BaseDocument
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.time import utc_now
@@ -24,7 +26,7 @@ class ProjectJoinRequestType(str, Enum):
     DELETE = "delete"
 
 
-class ProjectJoinRequest(Document):
+class ProjectJoinRequest(BaseDocument):
     """A request from a user to join or lead a project."""
 
     project_id: PydanticObjectId

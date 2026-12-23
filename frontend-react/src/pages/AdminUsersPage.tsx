@@ -5,8 +5,9 @@ import { api } from '../lib/api';
 import type { AdminAccessGrant, AdminAccessScope, AllowedEmail, User } from '../lib/api';
 import { Navbar, Footer } from '../components/Layout';
 import { Badge, Button, EmptyState, GuidancePanel, LoadingSpinner } from '../components/ui';
-import { Users, Search, UserCheck, UserX, Shield, ChevronLeft, Plus, X, Mail, ListFilter, RefreshCw } from 'lucide-react';
+import { Users, Search, UserCheck, UserX, Shield, ChevronLeft, Plus, X, Mail, RefreshCw } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
+import { parseServerTime } from '../lib/serverTime';
 
 const ADMIN_SCOPE_OPTIONS: Array<{ scope: AdminAccessScope; label: string; description: string }> = [
     { scope: 'view_users', label: 'View users', description: 'Open the user directory and inspect accounts.' },
@@ -17,6 +18,10 @@ const ADMIN_SCOPE_OPTIONS: Array<{ scope: AdminAccessScope; label: string; descr
     { scope: 'send_reminders', label: 'Send reminders', description: 'Check email status and send reminder emails.' },
     { scope: 'manage_invites', label: 'Manage invites', description: 'Create, resend, and revoke invitations.' },
     { scope: 'manage_projects', label: 'Manage projects', description: 'Create project boards, manage team assignments, and review join requests.' },
+    { scope: 'manage_crm', label: 'Manage CRM', description: 'Open the CRM workspace with donor, partner, and contact relationship data.' },
+    { scope: 'review_drawdowns', label: 'Review trust drawdowns', description: 'Approve or decline trust drawdown requests, including revealing bank details (every reveal is audit-logged).' },
+    { scope: 'manage_trust_accounts', label: 'Manage trust accounts', description: 'Open trusts, set starting balances, and record donor additions by hand.' },
+    { scope: 'approve_own_drawdown', label: 'Approve own drawdowns', description: 'Let an executive decide their own drawdown request. Doing so always requires a written reason and marks the request as self-approved.' },
     { scope: 'manage_settings', label: 'Forms & settings', description: 'Edit submission forms, weekly schedule, and global app settings.' },
     { scope: 'view_audit_logs', label: 'View audit logs', description: 'Inspect tracked admin and security activity.' },
     { scope: 'view_admin_access', label: 'View delegated access', description: 'See who currently has delegated admin access and when it expires.' },
@@ -78,11 +83,11 @@ function InviteTableSection({ title, description, invites, onResendInvite, onRev
     }
 
     return (
-        <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 15px rgba(0,0,0,0.02)', padding: '1.5rem', marginBottom: '1.25rem' }}>
+        <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 15px rgba(0,0,0,0.02)', padding: '1rem', marginBottom: '1.25rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
                 <div>
-                    <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>{title} ({invites.length})</h3>
-                    <p style={{ color: '#64748b', margin: '0.35rem 0 0', fontSize: '0.9rem', maxWidth: '720px', lineHeight: 1.5 }}>{description}</p>
+                    <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>{title} ({invites.length})</h3>
+                    <p style={{ color: '#64748b', margin: '0.35rem 0 0', fontSize: '0.8rem', maxWidth: '720px', lineHeight: 1.5 }}>{description}</p>
                 </div>
             </div>
 
@@ -90,12 +95,12 @@ function InviteTableSection({ title, description, invites, onResendInvite, onRev
                 <table className="table" style={{ margin: 0 }}>
                     <thead style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                         <tr>
-                            <th scope="col" style={{ padding: '1rem 1.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Email</th>
-                            <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Role</th>
-                            <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Portal Status</th>
-                            <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Invited By</th>
-                            <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Date</th>
-                            <th scope="col" style={{ padding: '1rem 1.5rem', textAlign: 'right', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Actions</th>
+                            <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Email</th>
+                            <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Role</th>
+                            <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Portal Status</th>
+                            <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Invited By</th>
+                            <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Date</th>
+                            <th scope="col" style={{ padding: '0.25rem 0.5rem', textAlign: 'right', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -107,33 +112,33 @@ function InviteTableSection({ title, description, invites, onResendInvite, onRev
 
                             return (
                                 <tr key={invite.id || `${invite.email}-${invite.created_at}`} style={{ borderBottom: '1px solid #f1f5f9' }} className="hover:bg-slate-50">
-                                    <td style={{ padding: '1rem 1.5rem' }}>
+                                    <td style={{ padding: '0.25rem 0.5rem' }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#0f172a', fontWeight: 600 }}>
-                                            <Mail size={16} style={{ color: '#94a3b8' }} /> {invite.email}
+                                            <Mail size={14} style={{ color: '#94a3b8' }} /> <span style={{ fontSize: '0.8rem' }}>{invite.email}</span>
                                         </div>
                                         {invite.user_name && (
-                                            <div style={{ marginTop: '0.35rem', color: '#64748b', fontSize: '0.82rem' }}>{invite.user_name}</div>
+                                            <div style={{ marginTop: '0.1rem', color: '#64748b', fontSize: '0.75rem' }}>{invite.user_name}</div>
                                         )}
                                     </td>
-                                    <td style={{ padding: '1rem' }}>
-                                        <span style={{ display: 'inline-block', padding: '0.35rem 0.65rem', borderRadius: '999px', background: '#f1f5f9', color: '#475569', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                    <td style={{ padding: '0.25rem 0.5rem' }}>
+                                        <span style={{ display: 'inline-block', padding: '0.15rem 0.35rem', borderRadius: '4px', background: '#f1f5f9', color: '#475569', fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                                             {formatInviteRoleLabel(invite.role)}
                                         </span>
                                     </td>
-                                    <td style={{ padding: '1rem' }}>
-                                        <span style={{ display: 'inline-flex', alignItems: 'center', padding: '0.35rem 0.65rem', borderRadius: '999px', background: statusDisplay.background, color: statusDisplay.color, border: `1px solid ${statusDisplay.border}`, fontSize: '0.75rem', fontWeight: 700 }}>
+                                    <td style={{ padding: '0.25rem 0.5rem' }}>
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', padding: '0.15rem 0.35rem', borderRadius: '4px', background: statusDisplay.background, color: statusDisplay.color, border: `1px solid ${statusDisplay.border}`, fontSize: '0.65rem', fontWeight: 700 }}>
                                             {statusDisplay.label}
                                         </span>
                                         {lastLoginLabel && (
-                                            <div style={{ marginTop: '0.35rem', color: '#64748b', fontSize: '0.8rem' }}>Last login {lastLoginLabel}</div>
+                                            <div style={{ marginTop: '0.1rem', color: '#64748b', fontSize: '0.7rem' }}>Last login {lastLoginLabel}</div>
                                         )}
                                     </td>
-                                    <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.9rem' }}>{invite.invited_by || 'System'}</td>
-                                    <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.9rem' }}>{format(parseISO(invite.created_at), 'MMM d, yyyy')}</td>
-                                    <td style={{ padding: '0.75rem 1.5rem', textAlign: 'right' }}>
+                                    <td style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontSize: '0.8rem' }}>{invite.invited_by || 'System'}</td>
+                                    <td style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontSize: '0.8rem' }}>{format(parseServerTime(invite.created_at), 'MMM d, yyyy')}</td>
+                                    <td style={{ padding: '0.25rem 0.5rem', textAlign: 'right' }}>
                                         <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-                                            <Button variant="ghost" size="sm" onClick={() => onResendInvite(invite.email)} style={{ fontSize: '0.8rem' }}>Resend</Button>
-                                            <Button variant="ghost" size="sm" style={{ color: '#dc2626', fontSize: '0.8rem' }} onClick={() => onRevokeInvite(invite.email)}>Revoke</Button>
+                                            <Button variant="ghost" size="sm" onClick={() => onResendInvite(invite.email)} style={{ fontSize: '0.7rem', padding: '0.25rem 0.5rem' }}>Resend</Button>
+                                            <Button variant="ghost" size="sm" style={{ color: '#dc2626', fontSize: '0.7rem', padding: '0.25rem 0.5rem' }} onClick={() => onRevokeInvite(invite.email)}>Revoke</Button>
                                         </div>
                                     </td>
                                 </tr>
@@ -169,7 +174,6 @@ export default function AdminUsersPage() {
     const [profileEditorUser, setProfileEditorUser] = useState<User | null>(null);
     const [saving, setSaving] = useState(false);
     const [profileForm, setProfileForm] = useState({ name: '', team: '' });
-    const [showFilters, setShowFilters] = useState(false);
 
     // Invite State
     const [invites, setInvites] = useState<AllowedEmail[]>([]);
@@ -189,7 +193,6 @@ export default function AdminUsersPage() {
     const canManageUserStatus = hasAdminScope('manage_user_status') || hasAdminScope('manage_users');
     const canManageUserRoles = hasAdminScope('manage_user_roles');
     const canViewUsers = hasAdminScope('view_users') || canEditUsers || canManageUserStatus || canManageUserRoles;
-    const canManageUsers = canEditUsers || canManageUserStatus || canManageUserRoles;
     const canManageInvites = hasAdminScope('manage_invites');
     const canViewAdminAccess = hasAdminScope('view_admin_access') || hasAdminScope('manage_admin_access');
     const canManageAdminAccess = hasAdminScope('manage_admin_access');
@@ -471,32 +474,19 @@ export default function AdminUsersPage() {
         <div className="page-wrapper" style={{ background: 'var(--color-bg-primary)', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
             <Navbar />
             <main id="main-content" className="main-content" style={{ flex: 1 }}>
-                <div className="container" style={{ padding: '2.5rem 1rem', maxWidth: '1200px', margin: '0 auto' }}>
-                    <div style={{ marginBottom: '2.5rem' }}>
+                <div className="container">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.5rem' }}>
                         <button 
                             onClick={() => navigate('/dashboard')} 
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', color: '#64748b', fontSize: '0.85rem', fontWeight: 600, marginBottom: '1rem', padding: 0 }}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', color: '#64748b', padding: 0 }}
                             className="hover-opacity"
+                            title="Back to Dashboard"
                         >
-                            <ChevronLeft size={16} /> Back to Dashboard
+                            <ChevronLeft size={20} />
                         </button>
-                        <h1 style={{ margin: '0 0 0.5rem 0', fontSize: '2.5rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                            <div style={{ padding: '0.5rem', background: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0', color: '#334155' }}>
-                                <Users size={28} />
-                            </div>
-                            Manage Users
+                        <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <Users size={18} /> Manage Users
                         </h1>
-                        <p style={{ color: '#64748b', margin: 0, fontSize: '1.05rem', maxWidth: '600px' }}>
-                            {isAdmin
-                                ? 'View the team directory, delegate admin access, and manage system access.'
-                                : canManageAdminAccess
-                                    ? 'Review and manage delegated access alongside the admin areas assigned to you.'
-                                    : canManageUsers
-                                        ? 'Manage user details using the exact admin scopes granted to you.'
-                                        : canViewAdminAccess
-                                            ? 'Review delegated access grants and the access areas assigned across the portal.'
-                                            : 'View the directory and the areas you were delegated to handle.'}
-                        </p>
                     </div>
 
                     <GuidancePanel
@@ -510,69 +500,54 @@ export default function AdminUsersPage() {
                         ]}
                         icon={<Shield size={18} />}
                         tone="slate"
-                        style={{ marginBottom: '2rem' }}
+                        style={{ marginBottom: '1rem' }}
                     />
 
                     {canViewUsers && (
-                    <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 15px rgba(0,0,0,0.02)', padding: '1.5rem', marginBottom: '2rem' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
+                    <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 15px rgba(0,0,0,0.02)', padding: '1rem', marginBottom: '1rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem', marginBottom: '1rem' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: '#0f172a', letterSpacing: '-0.01em' }}>All Users ({filteredUsers.length})</h2>
+                                <h2 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: '#0f172a', letterSpacing: '-0.01em' }}>All Users ({filteredUsers.length})</h2>
                             </div>
                             
-                            <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                <Button variant="ghost" size="sm" onClick={() => setShowFilters(!showFilters)} style={{ color: showFilters ? 'var(--color-primary-gold)' : '#64748b' }}>
-                                    <ListFilter size={16} style={{ marginRight: '0.4rem' }} /> Filters
-                                </Button>
-                                <Button variant="ghost" size="sm" onClick={loadUsers}>
-                                    <RefreshCw size={16} />
-                                </Button>
-                            </div>
-                        </div>
-
-                        {showFilters && (
-                            <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', padding: '1.25rem', background: '#f8fafc', borderRadius: '12px', marginBottom: '1.5rem', border: '1px solid #e2e8f0', animation: 'slideDown 0.3s ease-out' }}>
-                                <div style={{ flex: '1 1 250px' }}>
-                                    <label className="form-label" htmlFor={searchInputId} style={{ fontSize: '0.8rem', color: '#64748b' }}>Search Directory</label>
+                            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                                     <div style={{ position: 'relative' }}>
-                                        <Search size={16} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                                        <Search size={14} style={{ position: 'absolute', left: '0.5rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
                                         <input
                                             id={searchInputId}
                                             type="text"
                                             className="form-input"
-                                            placeholder="Search by name, email, or team..."
+                                            placeholder="Search directory..."
                                             value={searchTerm}
                                             onChange={(e) => setSearchTerm(e.target.value)}
-                                            style={{ paddingLeft: '2.5rem', background: 'white' }}
+                                            style={{ paddingLeft: '2rem', background: 'white', padding: '0.25rem 0.5rem 0.25rem 2rem', fontSize: '0.8rem', minHeight: '30px', width: '200px' }}
                                         />
                                     </div>
-                                </div>
-                                <div style={{ minWidth: '150px' }}>
-                                    <label className="form-label" htmlFor={roleFilterId} style={{ fontSize: '0.8rem', color: '#64748b' }}>Role</label>
-                                    <select id={roleFilterId} className="form-select" value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setTimeout(loadUsers, 0); }} style={{ background: 'white' }}>
+                                    <select id={roleFilterId} className="form-select" value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setTimeout(loadUsers, 0); }} style={{ background: 'white', padding: '0.25rem 0.5rem', fontSize: '0.8rem', minHeight: '30px', width: 'auto' }}>
                                         <option value="">All Roles</option>
                                         <option value="volunteer">Volunteer</option>
                                         <option value="team_lead">Team Lead</option>
                                         <option value="admin">Admin</option>
                                     </select>
-                                </div>
-                                <div style={{ minWidth: '150px' }}>
-                                    <label className="form-label" htmlFor={statusFilterId} style={{ fontSize: '0.8rem', color: '#64748b' }}>Account State</label>
-                                    <select id={statusFilterId} className="form-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setTimeout(loadUsers, 0); }} style={{ background: 'white' }}>
+                                    <select id={statusFilterId} className="form-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setTimeout(loadUsers, 0); }} style={{ background: 'white', padding: '0.25rem 0.5rem', fontSize: '0.8rem', minHeight: '30px', width: 'auto' }}>
                                         <option value="">All Accounts</option>
                                         <option value="active">Enabled</option>
                                         <option value="inactive">Disabled</option>
                                     </select>
-                                </div>
-                                {hasActiveFilters && (
-                                    <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-                                        <Button variant="ghost" onClick={() => { setSearchTerm(''); setRoleFilter(''); setStatusFilter(''); setTimeout(loadUsers, 0); }}>
-                                            Clear Filters
+                                    {hasActiveFilters && (
+                                        <Button variant="ghost" size="sm" onClick={() => { setSearchTerm(''); setRoleFilter(''); setStatusFilter(''); setTimeout(loadUsers, 0); }} style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem', minHeight: '30px' }}>
+                                            Clear
                                         </Button>
-                                    </div>
-                                )}
+                                    )}
+                                </div>
+                                <Button variant="ghost" size="sm" onClick={loadUsers} style={{ padding: '0.25rem 0.5rem', minHeight: '30px' }}>
+                                    <RefreshCw size={14} />
+                                </Button>
                             </div>
-                        )}
+                        </div>
+
+
 
                         {isLoading ? (
                             <div style={{ padding: '3rem 0', display: 'flex', justifyContent: 'center' }}>
@@ -583,14 +558,14 @@ export default function AdminUsersPage() {
                                 <table className="table" style={{ margin: 0 }}>
                                     <thead style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                                         <tr>
-                                            <th scope="col" style={{ padding: '1rem 1.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>User</th>
-                                            <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Email</th>
-                                            <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Role</th>
-                                            <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Team</th>
-                                            <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Stats</th>
-                                            <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Last Login</th>
-                                            <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Portal Status</th>
-                                            <th scope="col" style={{ padding: '1rem 1.5rem', textAlign: 'right', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Actions</th>
+                                            <th scope="col" style={{ padding: '0.5rem 1rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>User</th>
+                                            <th scope="col" style={{ padding: '0.5rem 1rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Email</th>
+                                            <th scope="col" style={{ padding: '0.5rem 1rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Role</th>
+                                            <th scope="col" style={{ padding: '0.5rem 1rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Team</th>
+                                            <th scope="col" style={{ padding: '0.5rem 1rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Stats</th>
+                                            <th scope="col" style={{ padding: '0.5rem 1rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Last Login</th>
+                                            <th scope="col" style={{ padding: '0.5rem 1rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Portal Status</th>
+                                            <th scope="col" style={{ padding: '0.5rem 1rem', textAlign: 'right', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Actions</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -599,7 +574,7 @@ export default function AdminUsersPage() {
                                             const lastLoginLabel = user.invited_only
                                                 ? 'Pending login'
                                                 : user.last_login
-                                                    ? format(parseISO(user.last_login), 'MMM d, yyyy')
+                                                    ? format(parseServerTime(user.last_login), 'MMM d, yyyy')
                                                     : 'Never';
                                             const canAdjustUserRole = canManageUserRoles && (isAdmin || user.role !== 'admin');
                                             const canToggleUserStatus = canManageUserStatus && (isAdmin || user.role !== 'admin');
@@ -607,18 +582,18 @@ export default function AdminUsersPage() {
 
                                             return (
                                             <tr key={user.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.2s' }} className="hover:bg-slate-50">
-                                                <td style={{ padding: '1rem 1.5rem' }}>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                                        <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--color-primary-gold-light, #fef3c7)', color: 'var(--color-primary-gold)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '0.8rem', border: '1px solid rgba(212, 175, 55, 0.2)', flexShrink: 0 }}>
+                                                <td style={{ padding: '0.25rem 0.5rem' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                        <div style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--color-primary-gold-light, #fef3c7)', color: 'var(--color-primary-gold)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '0.7rem', border: '1px solid rgba(212, 175, 55, 0.2)', flexShrink: 0 }}>
                                                             {getUserInitials(user.name)}
                                                         </div>
-                                                        <strong style={{ color: '#0f172a' }}>{user.name}</strong>
+                                                        <strong style={{ color: '#0f172a', fontSize: '0.8rem' }}>{user.name}</strong>
                                                     </div>
                                                 </td>
-                                                <td style={{ padding: '1rem', color: '#475569', fontSize: '0.9rem' }}>{user.email}</td>
-                                                <td style={{ padding: '1rem' }}>
+                                                <td style={{ padding: '0.25rem 0.5rem', color: '#475569', fontSize: '0.8rem' }}>{user.email}</td>
+                                                <td style={{ padding: '0.25rem 0.5rem' }}>
                                                     {canAdjustUserRole && roleEditorUser?.id === user.id ? (
-                                                        <select className="form-select" value={roleEditorUser.role} onChange={(e) => handleRoleChange(user.id, e.target.value)} disabled={saving} style={{ minWidth: '120px', padding: '0.25rem 0.5rem', fontSize: '0.85rem' }}>
+                                                        <select className="form-select" value={roleEditorUser.role} onChange={(e) => handleRoleChange(user.id, e.target.value)} disabled={saving} style={{ minWidth: '120px', padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}>
                                                             <option value="volunteer">Volunteer</option>
                                                             <option value="team_lead">Team Lead</option>
                                                             {isAdmin && <option value="admin">Admin</option>}
@@ -634,29 +609,29 @@ export default function AdminUsersPage() {
                                                         </span>
                                                     )}
                                                 </td>
-                                                <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.9rem' }}>{user.team || '—'}</td>
-                                                <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.85rem' }}>
+                                                <td style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontSize: '0.8rem' }}>{user.team || '—'}</td>
+                                                <td style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontSize: '0.8rem' }}>
                                                     {user.total_submissions} subs · {user.total_hours.toFixed(1)}h
                                                 </td>
-                                                <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.85rem' }}>
+                                                <td style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontSize: '0.8rem' }}>
                                                     {lastLoginLabel}
                                                 </td>
-                                                <td style={{ padding: '1rem' }}>
+                                                <td style={{ padding: '0.25rem 0.5rem' }}>
                                                     {!user.is_active ? (
-                                                        <span style={{ color: '#b91c1c', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.85rem', fontWeight: 600 }}>
-                                                            <UserX size={16} /> Inactive
+                                                        <span style={{ color: '#b91c1c', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.8rem', fontWeight: 600 }}>
+                                                            <UserX size={14} /> Inactive
                                                         </span>
                                                     ) : hasLoggedIn ? (
-                                                        <span style={{ color: '#15803d', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.85rem', fontWeight: 600 }}>
-                                                            <UserCheck size={16} /> Active
+                                                        <span style={{ color: '#15803d', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.8rem', fontWeight: 600 }}>
+                                                            <UserCheck size={14} /> Active
                                                         </span>
                                                     ) : (
-                                                        <span style={{ color: '#b45309', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.85rem', fontWeight: 600 }}>
-                                                            <Mail size={16} /> Pending login
+                                                        <span style={{ color: '#b45309', display: 'flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.8rem', fontWeight: 600 }}>
+                                                            <Mail size={14} /> Pending login
                                                         </span>
                                                     )}
                                                 </td>
-                                                <td style={{ padding: '0.75rem 1.5rem', textAlign: 'right' }}>
+                                                <td style={{ padding: '0.25rem 0.5rem', textAlign: 'right' }}>
                                                     {hasRowActions ? (
                                                         <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
                                                             {canEditUsers && (
@@ -664,7 +639,7 @@ export default function AdminUsersPage() {
                                                                     variant="ghost"
                                                                     size="sm"
                                                                     onClick={() => openUserProfileEditor(user)}
-                                                                    style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+                                                                    style={{ fontSize: '0.7rem', padding: '0.35rem 0.75rem' }}
                                                                 >
                                                                     Edit Details
                                                                 </Button>
@@ -674,7 +649,7 @@ export default function AdminUsersPage() {
                                                                     variant="ghost"
                                                                     size="sm"
                                                                     onClick={() => roleEditorUser?.id === user.id ? setRoleEditorUser(null) : setRoleEditorUser(user)}
-                                                                    style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+                                                                    style={{ fontSize: '0.7rem', padding: '0.35rem 0.75rem' }}
                                                                 >
                                                                     {roleEditorUser?.id === user.id ? 'Cancel' : 'Edit Role'}
                                                                 </Button>
@@ -685,14 +660,14 @@ export default function AdminUsersPage() {
                                                                     size="sm"
                                                                     onClick={() => handleStatusChange(user.id, !user.is_active)}
                                                                     disabled={saving}
-                                                                    style={{ color: user.is_active ? '#dc2626' : '#16a34a', fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+                                                                    style={{ color: user.is_active ? '#dc2626' : '#16a34a', fontSize: '0.7rem', padding: '0.35rem 0.75rem' }}
                                                                 >
                                                                     {user.is_active ? 'Deactivate' : 'Activate'}
                                                                 </Button>
                                                             )}
                                                         </div>
                                                     ) : (
-                                                        <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>View only</span>
+                                                        <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>View only</span>
                                                     )}
                                                 </td>
                                             </tr>
@@ -713,11 +688,11 @@ export default function AdminUsersPage() {
                     )}
 
                     {canManageInvites && invites.length > 0 && (
-                        <div style={{ marginBottom: '2rem' }}>
+                        <div style={{ marginBottom: '1rem' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
                                 <div>
-                                    <h3 style={{ fontSize: '1.15rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>Invite Records</h3>
-                                    <p style={{ color: '#64748b', margin: '0.35rem 0 0', fontSize: '0.9rem', maxWidth: '760px', lineHeight: 1.5 }}>
+                                    <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>Invite Records</h3>
+                                    <p style={{ color: '#64748b', margin: '0.35rem 0 0', fontSize: '0.8rem', maxWidth: '760px', lineHeight: 1.5 }}>
                                         Invite records keep an email approved for portal access. People can still appear here after login, so pending first login is shown separately below.
                                     </p>
                                 </div>
@@ -754,11 +729,11 @@ export default function AdminUsersPage() {
                     )}
 
                     {canViewAdminAccess && (
-                        <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 15px rgba(0,0,0,0.02)', padding: '1.5rem', marginTop: '2rem' }}>
+                        <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #e2e8f0', boxShadow: '0 4px 15px rgba(0,0,0,0.02)', padding: '1rem', marginTop: '2rem' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
                                 <div>
-                                    <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: '0 0 0.25rem 0', color: '#0f172a' }}>Delegated Admin Access</h3>
-                                    <p style={{ color: '#64748b', margin: 0, fontSize: '0.9rem' }}>
+                                    <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: '0 0 0.25rem 0', color: '#0f172a' }}>Delegated Admin Access</h3>
+                                    <p style={{ color: '#64748b', margin: 0, fontSize: '0.8rem' }}>
                                         {canManageAdminAccess
                                             ? 'Grant temporary admin-portal scopes without promoting someone to a full admin role.'
                                             : 'Review current delegated admin grants, scope coverage, and expiry windows.'}
@@ -776,43 +751,43 @@ export default function AdminUsersPage() {
                                     <table className="table" style={{ margin: 0 }}>
                                         <thead style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                                             <tr>
-                                                <th scope="col" style={{ padding: '1rem 1.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Delegate</th>
-                                                <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Scopes</th>
-                                                <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Granted By</th>
-                                                <th scope="col" style={{ padding: '1rem', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Expires</th>
-                                                <th scope="col" style={{ padding: '1rem 1.5rem', textAlign: 'right', color: '#64748b', fontWeight: 700, fontSize: '0.75rem', letterSpacing: '0.05em' }}>Actions</th>
+                                                <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Delegate</th>
+                                                <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Scopes</th>
+                                                <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Granted By</th>
+                                                <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Expires</th>
+                                                <th scope="col" style={{ padding: '0.25rem 0.5rem', textAlign: 'right', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Actions</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {grants.map((grant) => (
                                                 <tr key={grant.id} style={{ borderBottom: '1px solid #f1f5f9' }} className="hover:bg-slate-50">
-                                                    <td style={{ padding: '1rem 1.5rem' }}>
-                                                        <div style={{ fontWeight: 700, color: '#0f172a' }}>{grant.user_name}</div>
-                                                        <div style={{ color: '#64748b', fontSize: '0.85rem' }}>{grant.user_email}</div>
+                                                    <td style={{ padding: '0.25rem 0.5rem' }}>
+                                                        <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.8rem' }}>{grant.user_name}</div>
+                                                        <div style={{ color: '#64748b', fontSize: '0.75rem' }}>{grant.user_email}</div>
                                                     </td>
-                                                    <td style={{ padding: '1rem' }}>
+                                                    <td style={{ padding: '0.25rem 0.5rem' }}>
                                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
                                                             {grant.scopes.map((scope) => (
-                                                                <span key={scope} style={{ display: 'inline-flex', alignItems: 'center', padding: '0.25rem 0.55rem', borderRadius: '999px', background: '#f8fafc', color: '#334155', fontSize: '0.75rem', fontWeight: 700, border: '1px solid #e2e8f0' }}>
+                                                                <span key={scope} style={{ display: 'inline-flex', alignItems: 'center', padding: '0.15rem 0.35rem', borderRadius: '4px', background: '#f8fafc', color: '#334155', fontSize: '0.65rem', fontWeight: 700, border: '1px solid #e2e8f0' }}>
                                                                     {formatAdminScopeLabel(scope)}
                                                                 </span>
                                                             ))}
                                                         </div>
                                                         {grant.note && (
-                                                            <div style={{ marginTop: '0.5rem', color: '#64748b', fontSize: '0.8rem' }}>{grant.note}</div>
+                                                            <div style={{ marginTop: '0.25rem', color: '#64748b', fontSize: '0.7rem' }}>{grant.note}</div>
                                                         )}
                                                     </td>
-                                                    <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.85rem' }}>{grant.granted_by_email}</td>
-                                                    <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.85rem' }}>
-                                                        {grant.expires_at ? format(parseISO(grant.expires_at), 'MMM d, yyyy h:mm a') : 'No expiry'}
+                                                    <td style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontSize: '0.8rem' }}>{grant.granted_by_email}</td>
+                                                    <td style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontSize: '0.8rem' }}>
+                                                        {grant.expires_at ? format(parseServerTime(grant.expires_at), 'MMM d, yyyy h:mm a') : 'No expiry'}
                                                     </td>
-                                                    <td style={{ padding: '0.75rem 1.5rem', textAlign: 'right' }}>
+                                                    <td style={{ padding: '0.25rem 0.5rem', textAlign: 'right' }}>
                                                         {canManageAdminAccess ? (
-                                                            <Button variant="ghost" size="sm" style={{ color: '#dc2626', fontSize: '0.8rem' }} onClick={() => handleRevokeGrant(grant.id)}>
+                                                            <Button variant="ghost" size="sm" style={{ color: '#dc2626', fontSize: '0.7rem', padding: '0.25rem 0.5rem' }} onClick={() => handleRevokeGrant(grant.id)}>
                                                                 Revoke
                                                             </Button>
                                                         ) : (
-                                                            <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>View only</span>
+                                                            <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>View only</span>
                                                         )}
                                                     </td>
                                                 </tr>
@@ -833,9 +808,9 @@ export default function AdminUsersPage() {
 
             {/* Invite Modal */}
             {canManageInvites && showInviteModal && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem', animation: 'fadeIn 0.2s ease-out' }}>
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '0.5rem 1rem', animation: 'fadeIn 0.2s ease-out' }}>
                     <div role="dialog" aria-modal="true" aria-labelledby="invite-users-title" style={{ backgroundColor: 'white', borderRadius: '20px', padding: '2rem', width: '100%', maxWidth: '500px', boxShadow: '0 20px 40px rgba(0,0,0,0.2)', animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                             <h2 id="invite-users-title" style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>Invite New Users</h2>
                             <button type="button" aria-label="Close invite dialog" onClick={() => setShowInviteModal(false)} style={{ color: '#94a3b8', background: 'none', border: 'none', cursor: 'pointer', padding: '0.5rem', borderRadius: '50%', display: 'flex' }} className="hover:bg-slate-100">
                                 <X size={20} />
@@ -845,12 +820,12 @@ export default function AdminUsersPage() {
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                                 <div>
                                     <label className="form-label" htmlFor={inviteEmailsId} style={{ fontWeight: 700, color: '#334155' }}>Email Addresses</label>
-                                    <p style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '0.5rem' }}>Enter multiple emails separated by commas or new lines.</p>
+                                    <p style={{ fontSize: '0.7rem', color: '#64748b', marginBottom: '0.5rem' }}>Enter multiple emails separated by commas or new lines.</p>
                                     <textarea
                                         id={inviteEmailsId}
                                         required
                                         className="form-textarea"
-                                        style={{ minHeight: '120px', resize: 'vertical', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1rem' }}
+                                        style={{ minHeight: '120px', resize: 'vertical', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '0.5rem 1rem' }}
                                         value={inviteForm.emails}
                                         onChange={(e) => setInviteForm({ ...inviteForm, emails: e.target.value })}
                                         placeholder="volunteer@example.com&#10;admin@example.com"
@@ -881,12 +856,12 @@ export default function AdminUsersPage() {
             )}
 
             {profileEditorUser && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem', animation: 'fadeIn 0.2s ease-out' }}>
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '0.5rem 1rem', animation: 'fadeIn 0.2s ease-out' }}>
                     <div role="dialog" aria-modal="true" aria-labelledby="edit-user-title" style={{ backgroundColor: 'white', borderRadius: '20px', padding: '2rem', width: '100%', maxWidth: '520px', boxShadow: '0 20px 40px rgba(0,0,0,0.2)', animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                             <div>
                                 <h2 id="edit-user-title" style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>Edit User Details</h2>
-                                <p style={{ margin: '0.45rem 0 0', color: '#64748b', fontSize: '0.9rem', lineHeight: 1.5 }}>
+                                <p style={{ margin: '0.45rem 0 0', color: '#64748b', fontSize: '0.8rem', lineHeight: 1.5 }}>
                                     Update the selected user's profile details without changing their access level.
                                 </p>
                             </div>
@@ -927,7 +902,7 @@ export default function AdminUsersPage() {
             )}
 
             {canManageAdminAccess && showGrantModal && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem', animation: 'fadeIn 0.2s ease-out' }}>
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '0.5rem 1rem', animation: 'fadeIn 0.2s ease-out' }}>
                     <div
                         role="dialog"
                         aria-modal="true"
@@ -948,7 +923,7 @@ export default function AdminUsersPage() {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', padding: '1.75rem 2rem 1.25rem', borderBottom: '1px solid #e2e8f0', background: 'linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)' }}>
                             <div>
                                 <h2 id="grant-access-title" style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>Grant Delegated Admin Access</h2>
-                                <p style={{ margin: '0.45rem 0 0', color: '#64748b', fontSize: '0.9rem', lineHeight: 1.5 }}>
+                                <p style={{ margin: '0.45rem 0 0', color: '#64748b', fontSize: '0.8rem', lineHeight: 1.5 }}>
                                     Choose the delegate, select only the admin areas they should handle, and optionally set an expiry.
                                 </p>
                             </div>
@@ -983,13 +958,13 @@ export default function AdminUsersPage() {
                                                 />
                                                 <div>
                                                     <div style={{ fontWeight: 700, color: '#0f172a' }}>{option.label}</div>
-                                                    <div style={{ color: '#64748b', fontSize: '0.85rem' }}>{option.description}</div>
+                                                    <div style={{ color: '#64748b', fontSize: '0.8rem' }}>{option.description}</div>
                                                 </div>
                                             </label>
                                         ))}
                                     </div>
                                     {grantableScopeOptions.length === 0 && (
-                                        <p style={{ marginTop: '0.75rem', color: '#b45309', fontSize: '0.85rem' }}>
+                                        <p style={{ marginTop: '0.75rem', color: '#b45309', fontSize: '0.8rem' }}>
                                             Your current delegated access does not include any grantable scopes.
                                         </p>
                                     )}
@@ -1004,7 +979,7 @@ export default function AdminUsersPage() {
                                         value={grantForm.expiresAt}
                                         onChange={(event) => setGrantForm({ ...grantForm, expiresAt: event.target.value })}
                                     />
-                                    <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.4rem' }}>Leave empty if this delegated access should stay active until you revoke it.</p>
+                                    <p style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '0.4rem' }}>Leave empty if this delegated access should stay active until you revoke it.</p>
                                 </div>
 
                                 <div>

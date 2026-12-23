@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, Optional
 
-from beanie import Document
+from app.models.base import BaseDocument
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.core.time import utc_now
@@ -14,7 +14,7 @@ class AuditLogEventType(str, Enum):
     ADMIN_ACCESS = "admin_access"
 
 
-class AuditLog(Document):
+class AuditLog(BaseDocument):
     event_type: AuditLogEventType = AuditLogEventType.REQUEST
     actor_user_id: Optional[str] = None
     actor_email: Optional[EmailStr] = None

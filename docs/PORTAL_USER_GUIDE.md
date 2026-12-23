@@ -2,7 +2,19 @@
 
 This guide explains what people can do in the Guardian's Embrace Volunteer Management Portal, how permissions work, and how to use the main features day to day.
 
-This guide reflects the current portal behavior as of April 2, 2026.
+This guide reflects the current portal behavior as of June 16, 2026.
+
+## Recent Updates (June 2026)
+
+**Project boards are now tabbed.** Each project page opens on a **Board** tab, with **Team**, **Files**, and (for project leads/managers) **Requests** tabs. The selected tab is saved in the URL, so links and refreshes keep their place. The header is more compact with an at-a-glance stats strip (team, work items, pending requests).
+
+**Project leads can manage deletion requests.** The lead of a project can now approve or decline requests to delete that project, not just access/leadership requests. Approving permanently deletes the project and asks for confirmation first; the requester is notified if their request is declined.
+
+**Projects directory has view options.** The Projects page now offers **Grid**, **Compact**, and **List** views, a **Sort** control (recently updated, name, status, team size), and **Group by status** (collapsible sections) in List view. Your preference is remembered.
+
+**Notifications fixed and improved.** Clicking a notification (bell or email) now reliably opens the right page — "new request" notifications open the project's Requests tab directly. The bell marks a notification read when you open it and has a "Mark all read" action.
+
+**New CRM workspace.** A CRM area (donor, partner, and contact relationships, backed by EspoCRM) is available to admins and anyone granted the new `manage_crm` delegated scope. The CRM nav link only appears if you have access.
 
 ## What The Portal Is For
 
@@ -59,6 +71,7 @@ Volunteers can:
 - request to become the lead of a project
 - request deletion of a project
 - contribute to project work after being added to that project
+- submit trust drawdown requests and track their status, **if they hold a trust account**
 
 Volunteers cannot, unless separately granted access:
 
@@ -67,6 +80,7 @@ Volunteers cannot, unless separately granted access:
 - review all submissions
 - change global settings
 - view audit logs
+- review anyone's trust drawdown requests, including their own
 
 ## What Team Leads Can Do
 
@@ -208,6 +222,177 @@ You can:
 - assign a work item to one or more people
 - review join requests
 - keep bugs, improvements, and handoffs visible on the board
+
+## Timesheet Tutorial
+
+Every volunteer has a `Timesheet` page for logging the hours they work, shift by shift.
+
+### Logging A Shift
+
+1. Open `Timesheet`. The current week is shown, Monday to Sunday.
+2. On the day you worked, click `Log time`.
+3. Choose the project, then enter your check-in time, check-out time and any break in minutes.
+   The hours are worked out as you type. If you finished after midnight, enter the real
+   check-out time; it is counted as the next morning.
+4. Say briefly what you worked on, then click `Log time`.
+
+The entry waits for approval by the project's lead or a submissions reviewer. You can never
+approve your own time.
+
+The portal refuses an entry that is in the future, hasn't finished yet, overlaps another of
+your shifts, or would put more than 24 hours on one day.
+
+### Missed Weeks
+
+You log your own time while its week is open: the current week, and last week until its
+update deadline. Once a week has closed, its days no longer offer `Log time`. To add time
+there, ask an admin. They can either:
+
+- log it for you. The entry is yours, shows who logged it, and you get a notification; or
+- open those dates to you for a few days (for example, everything since July). You get a
+  notification, the Timesheet page shows which dates are open and until when, and you log
+  the shifts yourself. The window closes by itself, and an admin can close it early. Time
+  you already logged through it stays.
+
+Either way, time for a closed week needs a short reason, which the approver sees, and it
+needs approving like any other time. The entry's history and the audit log keep the real
+date it was entered; the portal never changes that date. The official timesheet shows only
+the day worked, the times, the hours and who approved them, so late and on-time entries look
+the same on it.
+
+If time from a closed week is sent back to you, you can still fix it on the same day without
+asking for access. Moving it to a different closed date needs the dates opened.
+
+### Logging Past Time For Someone (Admins)
+
+Admins with `review_submissions` see `Timesheet > Past time`:
+
+- `Log time for someone`: choose the volunteer and log the shift as they describe it. Only
+  their projects are offered. You can't approve time you logged for someone; another admin or
+  the project lead does.
+- `Let someone log past dates`: choose the volunteer, the first and last date, and how long
+  to keep the window open (1 to 30 days), with an optional note to them. `Open now` lists the
+  windows still open, with `Close now`.
+
+Admins can't open past dates for themselves; another admin has to.
+
+### Changing Or Deleting Time
+
+- Entries that have not been approved yet can be edited or deleted freely while their
+  week is open.
+- Changing approved time needs a reason and sends it back for approval. The originally
+  approved times stay in the entry's history.
+- Approved time can't be deleted. If it was a mistake, the project lead or a reviewer
+  voids it with a reason; it stays visible, struck through, and stops counting.
+- If an entry is sent back to you, you get a notification with the reason. Fix it and it
+  goes back for approval.
+
+### Approving Time
+
+Project leads see their project's time under `Timesheet > To approve`. Submissions
+reviewers see everyone's. Each entry shows its late reason, if any, and its full history.
+You can approve it, send it back with a note, or void it. When someone has entered several
+missed weeks at once, `Approve all` approves every entry for that person after you have
+checked them.
+
+### Official Timesheets
+
+Under `Timesheet > Timesheets`, choose a period (this week, last week, this month, last
+month or your own dates) and click `Issue timesheet`. Submissions reviewers can issue one for
+any volunteer.
+
+- Only approved hours count. Time still awaiting approval is listed separately and
+  is not added to the total.
+- It shows each shift's date, check-in, check-out, break, hours, project and work, who
+  approved it, weekly subtotals and the period total. It doesn't show when entries were
+  typed in, so late and on-time entries look the same.
+- Use `Print or save as PDF` to produce a document, or `Download CSV` for a spreadsheet.
+- Every timesheet carries a verification code. Anyone, such as a school official, can
+  enter it at `/verify` without an account. They see the copy that was issued, and whether
+  the approved records for that period have changed since. If they have, ask for a newly
+  issued timesheet.
+
+### Correcting Your Name
+
+Open your account menu (top right) and choose `Edit Name`. Use your legal name, because it
+appears on official timesheets. The change applies straight away and is recorded in the
+audit log. Timesheets issued before the change keep the name they were issued under.
+
+## Trust Drawdown Tutorial
+
+If you have a trust, you can request a drawdown of those funds from `Drawdowns`.
+
+The `Drawdowns` link only appears if you hold a trust account, or if you review or
+administer them. An administrator opens trusts, so opening one is what grants access
+to request funds — there is no separate permission to hand out.
+
+### Submitting A Request
+
+1. Open `Drawdowns` and click `New Request`.
+2. Answer how you have put God first in your request for the funds.
+3. Choose the funding category:
+   - `Salary` — then enter your monthly salary figure. Approving the request releases a
+     single payment; it does not create a recurring monthly transfer, so submit a new
+     request for each period.
+   - `Purchase` — then describe what the purchase is intended for.
+4. Enter the destination bank routing number (9 digits) and account number.
+5. Submit. Reviewers are notified immediately, in the portal and by email.
+
+You can have one request awaiting review at a time. Once it is approved or declined you
+can submit another.
+
+### How Your Bank Details Are Protected
+
+- Routing and account numbers are encrypted before they are stored.
+- Only the last four digits are displayed anywhere in the portal, including to reviewers.
+- Notification emails never contain your bank numbers — they link into the portal instead.
+- A reviewer can reveal the full numbers only by an explicit action, and every reveal is
+  recorded in the audit trail against their account.
+
+### If You Review Drawdowns
+
+Full admins and anyone granted the `review_drawdowns` scope can open `Admin > Trust Drawdowns`
+to approve or decline requests, optionally with a note that is shared with the requester.
+You can decide your own request only if you hold the `approve_own_drawdown` scope; a reason
+is then required and the request is permanently marked as self-approved.
+
+### Asking For A Second Opinion
+
+While a request is pending, the requester or any reviewer can ask someone else to read it,
+including someone outside the organisation who has no portal account.
+
+1. Open the request and click `Ask for a second opinion`.
+2. Enter their name, email and an optional note.
+3. They receive an email with a private link. It works once and expires after 14 days.
+   If email is not set up on the portal, the link is shown to you to send yourself.
+4. They read the request (amount, category, purchase details and how God was put first;
+   never bank details or the trust balance) and answer `I support this request` or
+   `I have concerns`, with a comment.
+5. The requester and whoever invited them are notified of the reply.
+
+A second opinion is advice only; it never approves or declines a request. Up to five
+invitations can be open at once, and an unanswered invitation can be withdrawn.
+
+### Asking To Change Your Rate
+
+Your agreed monthly rate (with the weekly and daily figures worked out from it) and your
+expected weekly hours are on the `Rates` tab of `Drawdowns`. Click `Ask for a change`, enter
+the new monthly rate, the new weekly hours, or both, and say why. Trust managers are notified
+and approve or decline it under `Admin > Trust Accounts`; approving updates your trust
+straight away. You can have one rate change pending at a time and can cancel it until it is
+decided.
+
+### Investment Returns And Growth
+
+Each month a trust manager records the investment return from the statement, as a
+percentage, under `Admin > Trust Accounts > Record a monthly investment return`. Every active
+trust is credited its balance at the end of that month times the percentage (a negative
+percentage records a loss). Re-recording the same month skips trusts that already have it.
+
+The `Growth` tab of `Drawdowns` then shows your return since inception, your average monthly
+return, and a chart of your month-end balance. The long-range projection uses your trust's
+actual average monthly return once any returns are recorded, and the assumed rate from
+settings until then.
 
 ## How To Report Bugs Or Improvement Ideas
 

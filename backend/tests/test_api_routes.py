@@ -17,6 +17,7 @@ from app.api import invites as invites_api
 from app.api import admin_access as admin_access_api
 from app.api import auth as auth_api
 from app.api import comments as comments_api
+from app.api import crm as crm_api
 from app.api import monitoring as monitoring_api
 from app.api import files as files_api
 from app.api import notifications as notifications_api
@@ -199,6 +200,195 @@ def test_team_lead_can_list_active_users_for_project_assignment(api_client, monk
     assert response.status_code == 200
     assert response.json() == []
     find_mock.assert_called_once_with({"is_active": True})
+
+
+def test_crm_dashboard_reports_setup_needed_when_espocrm_not_configured(api_client, monkeypatch):
+    admin = make_user(role=UserRole.ADMIN)
+    app.dependency_overrides[get_current_user] = lambda: admin
+
+    monkeypatch.setattr(
+        crm_api,
+        "EspoCRMClient",
+        MagicMock(return_value=SimpleNamespace(is_configured=False)),
+    )
+
+    response = api_client.get("/api/v1/crm/dashboard")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"]["configured"] is False
+    assert body["status"]["provider"] == "espocrm"
+    assert body["contacts"] == []
+    assert body["totals"]["relationships"] == 0
+
+
+def test_crm_dashboard_maps_espocrm_records(api_client, monkeypatch):
+    admin = make_user(role=UserRole.ADMIN)
+    app.dependency_overrides[get_current_user] = lambda: admin
+
+    fake_client = SimpleNamespace(is_configured=True)
+    fake_client.list_records = AsyncMock(side_effect=[
+        {
+            "list": [
+                {
+                    "id": "contact-1",
+                    "firstName": "Jordan",
+                    "lastName": "Lee",
+                    "title": "Program partner",
+                    "emailAddress": "jordan@example.org",
+                    "phoneNumber": "(555) 010-0001",
+                    "accountId": "account-1",
+                    "accountName": "Hope Center",
+                    "assignedUserName": "Partnerships",
+                    "modifiedAt": "2026-05-25T12:00:00Z",
+                }
+            ],
+            "total": 1,
+        },
+        {
+            "list": [
+                {
+                    "id": "account-1",
+                    "name": "Hope Center",
+                    "type": "Partner",
+                    "emailAddress": "hello@example.org",
+                    "assignedUserName": "Partnerships",
+                }
+            ],
+            "total": 1,
+        },
+        {
+            "list": [
+                {
+                    "id": "task-1",
+                    "name": "Send roster",
+                    "status": "Not Started",
+                    "dateEnd": "2026-05-27",
+                    "assignedUserName": "Partnerships",
+                    "parentName": "Hope Center",
+                }
+            ],
+            "total": 1,
+        },
+    ])
+    monkeypatch.setattr(crm_api, "EspoCRMClient", MagicMock(return_value=fake_client))
+
+    response = api_client.get("/api/v1/crm/dashboard")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"]["configured"] is True
+    assert body["contacts"][0]["name"] == "Jordan Lee"
+    assert body["contacts"][0]["organization"] == "Hope Center"
+    assert body["contacts"][0]["stage"] == "Active"
+    assert body["organizations"][0]["name"] == "Hope Center"
+    assert body["tasks"][0]["title"] == "Send roster"
+    assert body["totals"] == {"relationships": 1, "follow_ups": 1, "partners": 1}
+
+
+def test_crm_create_contact_creates_espocrm_record(api_client, monkeypatch):
+    admin = make_user(role=UserRole.ADMIN)
+    app.dependency_overrides[get_current_user] = lambda: admin
+    fake_client = SimpleNamespace(is_configured=True)
+    fake_client.create_record = AsyncMock(return_value={
+        "id": "contact-9", "firstName": "Dana", "lastName": "Cruz",
+        "emailAddress": "dana@example.org", "title": "Donor",
+    })
+    monkeypatch.setattr(crm_api, "EspoCRMClient", MagicMock(return_value=fake_client))
+
+    response = api_client.post(
+        "/api/v1/crm/contacts",
+        json={"first_name": "Dana", "last_name": "Cruz", "email": "dana@example.org", "role": "Donor"},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["name"] == "Dana Cruz"
+    assert body["email"] == "dana@example.org"
+    args, _ = fake_client.create_record.call_args
+    assert args[0] == "Contact"
+    assert args[1]["firstName"] == "Dana"
+
+
+def test_crm_contact_detail_includes_activity(api_client, monkeypatch):
+    admin = make_user(role=UserRole.ADMIN)
+    app.dependency_overrides[get_current_user] = lambda: admin
+    fake_client = SimpleNamespace(is_configured=True)
+    fake_client.get_record = AsyncMock(return_value={
+        "id": "contact-1", "firstName": "Jordan", "lastName": "Lee", "emailAddress": "j@example.org",
+    })
+    fake_client.list_stream = AsyncMock(return_value={"list": [{
+        "id": "note-1", "type": "Post", "post": "Called about renewal",
+        "createdByName": "Maxwell", "createdAt": "2026-06-16T10:00:00Z",
+    }]})
+    monkeypatch.setattr(crm_api, "EspoCRMClient", MagicMock(return_value=fake_client))
+
+    response = api_client.get("/api/v1/crm/contacts/contact-1")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["contact"]["name"] == "Jordan Lee"
+    assert body["activity"][0]["text"] == "Called about renewal"
+    fake_client.get_record.assert_awaited_once_with("Contact", "contact-1")
+
+
+def test_crm_add_contact_note_posts_to_stream(api_client, monkeypatch):
+    admin = make_user(role=UserRole.ADMIN)
+    app.dependency_overrides[get_current_user] = lambda: admin
+    fake_client = SimpleNamespace(is_configured=True)
+    fake_client.create_record = AsyncMock(return_value={
+        "id": "note-2", "type": "Post", "post": "Sent thank-you",
+        "createdByName": "Maxwell", "createdAt": "2026-06-16T12:00:00Z",
+    })
+    monkeypatch.setattr(crm_api, "EspoCRMClient", MagicMock(return_value=fake_client))
+
+    response = api_client.post("/api/v1/crm/contacts/contact-1/notes", json={"text": "Sent thank-you"})
+
+    assert response.status_code == 201
+    assert response.json()["text"] == "Sent thank-you"
+    args, _ = fake_client.create_record.call_args
+    assert args[0] == "Note"
+    assert args[1]["parentType"] == "Contact"
+    assert args[1]["parentId"] == "contact-1"
+
+
+def test_crm_update_task_marks_done(api_client, monkeypatch):
+    admin = make_user(role=UserRole.ADMIN)
+    app.dependency_overrides[get_current_user] = lambda: admin
+    fake_client = SimpleNamespace(is_configured=True)
+    fake_client.update_record = AsyncMock(return_value={"id": "task-1", "name": "Send roster", "status": "Completed"})
+    monkeypatch.setattr(crm_api, "EspoCRMClient", MagicMock(return_value=fake_client))
+
+    response = api_client.patch("/api/v1/crm/tasks/task-1", json={"done": True})
+
+    assert response.status_code == 200
+    assert response.json()["done"] is True
+    fake_client.update_record.assert_awaited_once_with("Task", "task-1", {"status": "Completed"})
+
+
+def test_crm_create_organization_creates_account(api_client, monkeypatch):
+    admin = make_user(role=UserRole.ADMIN)
+    app.dependency_overrides[get_current_user] = lambda: admin
+    fake_client = SimpleNamespace(is_configured=True)
+    fake_client.create_record = AsyncMock(return_value={"id": "acc-1", "name": "Hope Center", "type": "Partner"})
+    monkeypatch.setattr(crm_api, "EspoCRMClient", MagicMock(return_value=fake_client))
+
+    response = api_client.post("/api/v1/crm/organizations", json={"name": "Hope Center", "type": "Partner"})
+
+    assert response.status_code == 201
+    assert response.json()["name"] == "Hope Center"
+    args, _ = fake_client.create_record.call_args
+    assert args[0] == "Account"
+
+
+def test_crm_write_requires_configuration(api_client, monkeypatch):
+    admin = make_user(role=UserRole.ADMIN)
+    app.dependency_overrides[get_current_user] = lambda: admin
+    monkeypatch.setattr(crm_api, "EspoCRMClient", MagicMock(return_value=SimpleNamespace(is_configured=False)))
+
+    response = api_client.post("/api/v1/crm/tasks", json={"title": "Follow up"})
+
+    assert response.status_code == 503
 
 
 def test_set_name_updates_profile_and_marks_user_complete(api_client):
@@ -1122,6 +1312,48 @@ def test_update_settings_persists_admin_changes(api_client, monkeypatch):
     save_mock.assert_awaited_once()
 
 
+def _settings_route_with_existing(monkeypatch):
+    admin = make_user(role=UserRole.ADMIN)
+    app.dependency_overrides[get_current_user] = lambda: admin
+    monkeypatch.setattr(
+        AdminSettings,
+        "get_settings",
+        classmethod(lambda cls: SimpleNamespace(motor_collection=object())),
+    )
+    monkeypatch.setattr(settings_api.AdminSettings, "settings_id", FakeField("settings_id"), raising=False)
+    existing = AdminSettings(tags=["Outreach"])
+    save_mock = AsyncMock()
+    monkeypatch.setattr(AdminSettings, "save", save_mock)
+    monkeypatch.setattr(AdminSettings, "find_one", AsyncMock(return_value=existing))
+    return existing, save_mock
+
+
+def test_update_settings_saves_the_assumed_annual_return(api_client, monkeypatch):
+    """The growth projection reads this; it was silently dropped on save."""
+    existing, save_mock = _settings_route_with_existing(monkeypatch)
+
+    response = api_client.put(
+        "/api/v1/settings", json={"settings_id": "global", "assumed_annual_return_percent": 6.5}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["settings"]["assumed_annual_return_percent"] == 6.5
+    assert existing.assumed_annual_return_percent == 6.5
+    save_mock.assert_awaited_once()
+
+
+@pytest.mark.parametrize("rate", [-1, 100.5])
+def test_update_settings_rejects_an_out_of_range_return(api_client, monkeypatch, rate):
+    existing, save_mock = _settings_route_with_existing(monkeypatch)
+
+    response = api_client.put(
+        "/api/v1/settings", json={"settings_id": "global", "assumed_annual_return_percent": rate}
+    )
+
+    assert response.status_code == 422
+    save_mock.assert_not_awaited()
+
+
 def test_invite_and_revoke_flow(api_client, monkeypatch):
     admin = make_user(role=UserRole.ADMIN)
     admin.email = "admin@example.com"
@@ -1756,6 +1988,14 @@ def test_project_member_can_create_work_item_for_self(api_client, monkeypatch):
             "item_type": "issue",
             "status": "active",
             "priority": "high",
+            "checklist": [
+                {
+                    "id": "check-1",
+                    "text": "Confirm desktop spacing",
+                    "checked": False,
+                    "created_at": "2026-03-20T10:00:00Z",
+                }
+            ],
         },
     )
 
@@ -1763,8 +2003,17 @@ def test_project_member_can_create_work_item_for_self(api_client, monkeypatch):
     body = response.json()
     assert body["title"] == "Fix card spacing"
     assert body["item_type"] == "issue"
+    assert body["checklist"] == [
+        {
+            "id": "check-1",
+            "text": "Confirm desktop spacing",
+            "checked": False,
+            "created_at": "2026-03-20T10:00:00Z",
+        }
+    ]
     assert body["created_by_name"] == "Volunteer Builder"
     assert created_docs[0].project_id == "project-123"
+    assert created_docs[0].checklist[0].text == "Confirm desktop spacing"
     assert created_docs[0].assignee_id == user.id
 
 
@@ -2276,6 +2525,77 @@ def test_assigned_project_member_can_update_status_without_triggering_reassignme
     fake_work_item.save.assert_awaited_once()
 
 
+def test_project_member_can_delete_work_item_they_created(api_client, monkeypatch):
+    user = make_user(role=UserRole.VOLUNTEER)
+    user.id = "65f0c10e8eced6afed0a8b21"
+    user.name = "Task Creator"
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    fake_project = SimpleNamespace(
+        id="project-delete-own",
+        name="Community Support",
+        description="Support project",
+        status="active",
+        tags=[],
+        banner_image=None,
+        lead=None,
+        members=[SimpleNamespace(id=user.id)],
+        created_at=datetime(2026, 3, 20),
+        updated_at=datetime(2026, 3, 20),
+    )
+    fake_work_item = SimpleNamespace(
+        id="work-item-created-by-user",
+        project_id="project-delete-own",
+        title="Remove my duplicate task",
+        created_by_id=user.id,
+        delete=AsyncMock(),
+    )
+
+    monkeypatch.setattr(project_work_items_api, "_get_project_or_404", AsyncMock(return_value=fake_project))
+    monkeypatch.setattr(project_work_items_api, "_get_work_item_or_404", AsyncMock(return_value=fake_work_item))
+
+    response = api_client.delete("/api/v1/projects/project-delete-own/work-items/work-item-created-by-user")
+
+    assert response.status_code == 204
+    fake_work_item.delete.assert_awaited_once()
+
+
+def test_project_member_cannot_delete_someone_elses_work_item(api_client, monkeypatch):
+    user = make_user(role=UserRole.VOLUNTEER)
+    user.id = "65f0c10e8eced6afed0a8b22"
+    user.name = "Project Member"
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    fake_project = SimpleNamespace(
+        id="project-delete-other",
+        name="Community Support",
+        description="Support project",
+        status="active",
+        tags=[],
+        banner_image=None,
+        lead=None,
+        members=[SimpleNamespace(id=user.id)],
+        created_at=datetime(2026, 3, 20),
+        updated_at=datetime(2026, 3, 20),
+    )
+    fake_work_item = SimpleNamespace(
+        id="work-item-created-by-other",
+        project_id="project-delete-other",
+        title="Someone else's task",
+        created_by_id="65f0c10e8eced6afed0a8b23",
+        delete=AsyncMock(),
+    )
+
+    monkeypatch.setattr(project_work_items_api, "_get_project_or_404", AsyncMock(return_value=fake_project))
+    monkeypatch.setattr(project_work_items_api, "_get_work_item_or_404", AsyncMock(return_value=fake_work_item))
+
+    response = api_client.delete("/api/v1/projects/project-delete-other/work-items/work-item-created-by-other")
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Work item delete access required"
+    fake_work_item.delete.assert_not_awaited()
+
+
 def test_project_lead_can_update_project_tags(api_client, monkeypatch):
     lead_user = make_user(role=UserRole.VOLUNTEER)
     lead_user.id = "65f0c10e8eced6afed0a8a31"
@@ -2780,7 +3100,7 @@ def test_delete_request_approval_deletes_project(api_client, monkeypatch):
     delete_mock.assert_awaited_once_with(fake_project)
 
 
-def test_project_lead_without_direct_delete_access_cannot_approve_delete_request(api_client, monkeypatch):
+def test_project_lead_can_approve_delete_request(api_client, monkeypatch):
     reviewer = make_user(role=UserRole.VOLUNTEER)
     reviewer.id = "65f0c10e8eced6afed0a8a77"
     reviewer.name = "Volunteer Lead"
@@ -2818,18 +3138,21 @@ def test_project_lead_without_direct_delete_access_cannot_approve_delete_request
         reviewed_by_name=None,
         save=AsyncMock(),
     )
+    delete_mock = AsyncMock()
 
     monkeypatch.setattr(project_join_requests_api, "_get_project_or_404", AsyncMock(return_value=fake_project))
     monkeypatch.setattr(project_join_requests_api, "_get_join_request_or_404", AsyncMock(return_value=fake_join_request))
+    monkeypatch.setattr(project_join_requests_api, "_delete_project_with_related_records", delete_mock)
 
     response = api_client.patch(
         "/api/v1/projects/project-789d/join-requests/delete-request-3",
         json={"status": "approved"},
     )
 
-    assert response.status_code == 403
-    assert response.json()["detail"] == "Direct project deletion access required"
-    fake_join_request.save.assert_not_awaited()
+    assert response.status_code == 200
+    assert response.json()["status"] == "approved"
+    fake_join_request.save.assert_awaited_once()
+    delete_mock.assert_awaited_once_with(fake_project)
 
 
 def test_get_comments_for_submission_rejects_non_owner_without_moderation(api_client, monkeypatch):

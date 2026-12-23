@@ -147,3 +147,11 @@ DRIVE_ISSUES_FIXED.md
 IMPLEMENTATION_SUMMARY.md
 SHARED_DRIVE_SETUP.md
 FEATURE_AUDIT.md
+
+# -----------------------------------------------------------------------------
+# Internal requirement docs / stakeholder correspondence (may contain
+# private conversations, financial data, or personal details — never commit)
+# -----------------------------------------------------------------------------
+Maxwell.docx
+*.docx
+*.doc

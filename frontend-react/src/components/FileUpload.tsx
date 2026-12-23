@@ -129,6 +129,8 @@ interface FileUploadProps {
     disabledMessage?: string;
     canDelete?: boolean;
     leadEmail?: string;
+    /** Called before the first upload when submissionId is not yet set. Return the resolved submissionId, or null to abort. */
+    onBeforeUpload?: () => Promise<string | null>;
 }
 
 interface UploadingFile {
@@ -150,6 +152,7 @@ export function FileUpload({
     disabledMessage,
     canDelete = false,
     leadEmail,
+    onBeforeUpload,
 }: FileUploadProps) {
     const [files, setFiles] = useState<UploadingFile[]>([]);
     const [persistedFiles, setPersistedFiles] = useState<UploadedFile[]>([]);
@@ -252,6 +255,19 @@ export function FileUpload({
         if (disabled) {
             return;
         }
+
+        // If there's no submissionId yet, auto-save a draft first
+        let effectiveSubmissionId = submissionId;
+        if (!effectiveSubmissionId && onBeforeUpload) {
+            const resolved = await onBeforeUpload();
+            if (!resolved) return;
+            effectiveSubmissionId = resolved;
+        }
+
+        const effectiveContext: FileUploadContext = effectiveSubmissionId !== submissionId
+            ? { ...uploadContext, submission_id: effectiveSubmissionId }
+            : uploadContext;
+
         await checkDriveStatus();
 
         const rejectedFiles: UploadingFile[] = newFiles
@@ -296,7 +312,7 @@ export function FileUpload({
             ));
 
             try {
-                const result = await api.uploadFile(file, uploadContext);
+                const result = await api.uploadFile(file, effectiveContext);
 
                 setFiles(prev => prev.map((f, idx) =>
                     idx === fileIndex ? { ...f, status: 'success' as const, result } : f

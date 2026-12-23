@@ -10,7 +10,8 @@ import {
     getAuditOutcomeLabel,
 } from '../lib/auditTrail';
 import { Navbar, Footer } from '../components/Layout';
-import { Button, GuidancePanel, LoadingSpinner } from '../components/ui';
+import { NeedsActionPanel, type ActionItem } from '../components/NeedsActionPanel';
+import { Button, GuidancePanel, LoadingSpinner, InfoTooltip } from '../components/ui';
 import {
     ArrowRight,
     BellRing,
@@ -23,6 +24,8 @@ import {
     RefreshCw,
     Activity,
     History,
+    Banknote,
+    Wallet,
 } from 'lucide-react';
 
 interface AdminStats {
@@ -80,6 +83,8 @@ export default function AdminDashboardPage() {
     const [stats, setStats] = useState<AdminStats | null>(null);
     const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
     const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
+    const [pendingDrawdowns, setPendingDrawdowns] = useState(0);
+    const [pendingContributions, setPendingContributions] = useState(0);
     const [reminderResult, setReminderResult] = useState<string | null>(null);
     const [isSendingReminder, setIsSendingReminder] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
@@ -94,12 +99,39 @@ export default function AdminDashboardPage() {
     const canManageProjects = hasAdminScope('manage_projects');
     const canManageSettings = hasAdminScope('manage_settings');
     const canViewAuditLogs = hasAdminScope('view_audit_logs');
+    const canReviewDrawdowns = hasAdminScope('review_drawdowns');
+    const canManageTrusts = hasAdminScope('manage_trust_accounts');
     const canViewAdminAccess = hasAdminScope('view_admin_access') || hasAdminScope('manage_admin_access');
     const canManageAdminAccess = hasAdminScope('manage_admin_access');
     const currentAdminWeek = stats?.week_id;
     const blockersReportedHref = buildAdminSubmissionsHref({ view: 'blockers', week: currentAdminWeek });
     const draftsOpenHref = buildAdminSubmissionsHref({ view: 'drafts', week: currentAdminWeek, status: 'draft' });
     const submittedThisWeekHref = buildAdminSubmissionsHref({ view: 'all', week: currentAdminWeek, status: 'submitted' });
+
+    const blockersThisWeek = stats?.submissions?.blockers ?? 0;
+    const actionItems: ActionItem[] = [
+        ...(canReviewDrawdowns ? [{
+            key: 'drawdowns',
+            count: pendingDrawdowns,
+            label: pendingDrawdowns === 1 ? 'drawdown request awaiting your decision' : 'drawdown requests awaiting your decision',
+            href: '/admin/drawdowns',
+            icon: <Banknote size={18} />,
+        }] : []),
+        ...(canManageTrusts ? [{
+            key: 'contributions',
+            count: pendingContributions,
+            label: pendingContributions === 1 ? 'contribution to confirm once the deposit lands' : 'contributions to confirm once the deposits land',
+            href: '/admin/trust',
+            icon: <Wallet size={18} />,
+        }] : []),
+        ...(canReviewSubmissions ? [{
+            key: 'blockers',
+            count: blockersThisWeek,
+            label: blockersThisWeek === 1 ? 'volunteer reported a blocker this week' : 'volunteers reported a blocker this week',
+            href: blockersReportedHref,
+            icon: <AlertCircle size={18} />,
+        }] : []),
+    ];
 
     useEffect(() => {
         if (!authLoading && (!isAuthenticated || !canAccessAdminPortal)) {
@@ -116,9 +148,16 @@ export default function AdminDashboardPage() {
                 api.getProjects('active'),
                 canSendReminders ? api.getEmailStatus() : Promise.resolve(null),
                 canViewAuditLogs ? api.getAuditLogs({ limit: 8 }) : Promise.resolve([]),
+                // Drawdowns waiting on a decision, so the dashboard shows what needs action.
+                canReviewDrawdowns
+                    ? api.getAllDrawdownRequests('pending').catch(() => [])
+                    : Promise.resolve([]),
+                canManageTrusts
+                    ? api.getAllContributions('pending').catch(() => [])
+                    : Promise.resolve([]),
             ]);
 
-            const [userStats, subStats, projects, emailStatus, recentAuditLogs] = requests;
+            const [userStats, subStats, projects, emailStatus, recentAuditLogs, pendingDrawdownList, pendingContributionList] = requests;
 
             setStats({
                 week_id: subStats?.week_id,
@@ -140,12 +179,14 @@ export default function AdminDashboardPage() {
             });
             setEmailConfigured(emailStatus?.configured ?? null);
             setAuditLogs(recentAuditLogs);
+            setPendingDrawdowns(Array.isArray(pendingDrawdownList) ? pendingDrawdownList.length : 0);
+            setPendingContributions(Array.isArray(pendingContributionList) ? pendingContributionList.length : 0);
         } catch (err) {
             console.error('Failed to load admin stats:', err);
         } finally {
             setIsLoading(false);
         }
-    }, [canReviewSubmissions, canSendReminders, canViewAuditLogs, canViewUsers]);
+    }, [canReviewSubmissions, canSendReminders, canViewAuditLogs, canViewUsers, canReviewDrawdowns, canManageTrusts]);
 
     useEffect(() => {
         if (isAuthenticated && canAccessAdminPortal) {
@@ -179,7 +220,7 @@ export default function AdminDashboardPage() {
         <div className="page-wrapper" style={{ background: 'var(--color-bg-primary)', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
             <Navbar />
             <main id="main-content" className="main-content" style={{ flex: 1 }}>
-                <div className="container" style={{ padding: '2.5rem 1rem', maxWidth: '1200px', margin: '0 auto' }}>
+                <div className="container">
                     
                     {/* Minimalist, Impactful Header */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1.5rem', marginBottom: '3rem' }}>
@@ -190,10 +231,10 @@ export default function AdminDashboardPage() {
                                     {isAdmin ? 'Administrator Workspace' : isDelegatedAdmin ? 'Delegated Admin Workspace' : 'Admin Workspace'}
                                 </span>
                             </div>
-                            <h1 style={{ margin: '0', fontSize: '2.5rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.02em', lineHeight: 1.2 }}>
+                            <h1 style={{ margin: '0', fontSize: '1.75rem', fontWeight: 700, color: '#0f172a', letterSpacing: '-0.02em', lineHeight: 1.2 }}>
                                 Command Center
                             </h1>
-                            <p style={{ margin: '0.75rem 0 0', color: '#64748b', fontSize: '1.05rem', maxWidth: '550px', lineHeight: 1.5 }}>
+                            <p style={{ margin: '0.75rem 0 0', color: '#64748b', fontSize: '0.9rem', maxWidth: '550px', lineHeight: 1.5 }}>
                                 Stay focused on what matters today. The portal only shows the areas you have been delegated to manage.
                             </p>
                         </div>
@@ -215,6 +256,8 @@ export default function AdminDashboardPage() {
                         </div>
                     </div>
 
+                    <NeedsActionPanel items={actionItems} isLoading={isLoading} />
+
                     <GuidancePanel
                         title="How To Work Through Admin Tasks"
                         description="This workspace is meant to keep the highest-priority operations visible without making every admin page feel crowded."
@@ -223,7 +266,7 @@ export default function AdminDashboardPage() {
                             'The portal only shows workspaces and actions you currently have permission to use.',
                             'Use project, user, and settings areas separately so each task stays easier to scan and safer to manage.',
                         ]}
-                        icon={<Shield size={18} />}
+                        icon={<Shield size={16} />}
                         tone="slate"
                         style={{ marginBottom: '1.5rem' }}
                     />
@@ -264,6 +307,7 @@ export default function AdminDashboardPage() {
                                         subtext="Need your attention now"
                                         href={blockersReportedHref}
                                         actionLabel="Open blockers queue"
+                                        info="Issues reported by volunteers that require immediate admin intervention"
                                     />
                                         <AdminMetric
                                             title="Drafts Open"
@@ -273,6 +317,7 @@ export default function AdminDashboardPage() {
                                             subtext="Pending submission"
                                             href={draftsOpenHref}
                                             actionLabel="Review open drafts"
+                                            info="Updates started by volunteers but not yet finalized"
                                         />
                                         <AdminMetric
                                             title="Submitted this Week"
@@ -282,6 +327,7 @@ export default function AdminDashboardPage() {
                                             subtext={`${stats.submissions.this_week_hours.toFixed(1)} reported hours logged`}
                                             href={submittedThisWeekHref}
                                             actionLabel="Open this week's queue"
+                                            info="Updates successfully submitted by the team"
                                         />
                                     </>
                                 )}
@@ -294,6 +340,7 @@ export default function AdminDashboardPage() {
                                         subtext={`Out of ${stats.users.total} total`}
                                         href="/admin/users"
                                         actionLabel="Open user directory"
+                                        info="Users who haven't logged in recently"
                                     />
                                 )}
                                 <AdminMetric
@@ -304,12 +351,13 @@ export default function AdminDashboardPage() {
                                     subtext="Boards currently open"
                                     href="/projects"
                                     actionLabel="Open project boards"
+                                    info="Project workspaces currently active and accepting work items"
                                 />
                             </div>
 
                             {/* Workspaces Grid */}
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
-                                <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0f172a', margin: 0, letterSpacing: '-0.01em' }}>Core Workspaces</h2>
+                                <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#0f172a', margin: 0, letterSpacing: '-0.01em' }}>Core Workspaces</h2>
                             </div>
                             
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
@@ -379,12 +427,33 @@ export default function AdminDashboardPage() {
                                         metaAction="View Activity"
                                     />
                                 )}
+                                {(canManageTrusts || canReviewDrawdowns) && (
+                                    <ActionCard
+                                        title="Trust Accounts"
+                                        description="Enter starting balances and donor additions, and see what each person has left to use."
+                                        icon={<Wallet size={24} />}
+                                        href="/admin/trust"
+                                        metaAction="Manage Balances"
+                                    />
+                                )}
+                                {canReviewDrawdowns && (
+                                    <ActionCard
+                                        title="Trust Drawdowns"
+                                        description="Approve or decline trust drawdown requests. Bank details stay encrypted and masked until explicitly revealed."
+                                        icon={<Banknote size={24} />}
+                                        href="/admin/drawdowns"
+                                        metaAction="Review Requests"
+                                        status={pendingDrawdowns > 0
+                                            ? `${pendingDrawdowns} pending`
+                                            : undefined}
+                                    />
+                                )}
                             </div>
 
                             {canViewAuditLogs && (
                                 <div style={{ marginTop: '3rem' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', gap: '1rem', flexWrap: 'wrap' }}>
-                                        <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0f172a', margin: 0, letterSpacing: '-0.01em' }}>Recent Audit Activity</h2>
+                                        <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#0f172a', margin: 0, letterSpacing: '-0.01em' }}>Recent Audit Activity</h2>
                                         <Link
                                             to="/admin/audit"
                                             style={{
@@ -450,6 +519,7 @@ function AdminMetric({
     subtext,
     href,
     actionLabel,
+    info,
 }: {
     title: string,
     value: number,
@@ -458,6 +528,7 @@ function AdminMetric({
     subtext: string,
     href?: string,
     actionLabel?: string,
+    info?: string,
 }) {
     const toneStyles = {
         default: { bg: 'white', border: '#e2e8f0', color: '#0f172a', iconBg: '#f1f5f9', iconColor: '#64748b' },
@@ -494,15 +565,16 @@ function AdminMetric({
             event.currentTarget.style.boxShadow = '0 4px 20px rgba(0, 0, 0, 0.03)';
         }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
-                <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 700, color: tone === 'default' ? '#475569' : style.iconColor, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 700, color: tone === 'default' ? '#475569' : style.iconColor, textTransform: 'uppercase', letterSpacing: '0.06em', display: 'flex', alignItems: 'center' }}>
                     {title}
+                    {info && <InfoTooltip content={info} />}
                 </p>
                 <div style={{ padding: '0.5rem', borderRadius: '50%', background: style.iconBg, color: style.iconColor }}>
                     {icon}
                 </div>
             </div>
             <div>
-                <h3 style={{ margin: 0, fontSize: '2.5rem', fontWeight: 800, color: style.color, lineHeight: 1, letterSpacing: '-0.02em' }}>
+                <h3 style={{ margin: 0, fontSize: '1.75rem', fontWeight: 700, color: style.color, lineHeight: 1, letterSpacing: '-0.02em' }}>
                     {value}
                 </h3>
                 <p style={{ margin: '0.75rem 0 0', fontSize: '0.85rem', color: tone === 'default' ? '#64748b' : style.color, opacity: 0.9, fontWeight: 500 }}>
@@ -573,7 +645,7 @@ function ActionCard({ title, description, icon, href, metaAction, status }: Acti
                     <div style={{ padding: '0.75rem', borderRadius: '12px', background: 'var(--color-primary-gold-light, #fef3c7)', color: 'var(--color-primary-gold)', boxShadow: 'inset 0 0 0 1px rgba(212, 175, 55, 0.1)' }}>
                         {icon}
                     </div>
-                    <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.01em' }}>{title}</h3>
+                    <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 700, color: '#0f172a', letterSpacing: '-0.01em' }}>{title}</h3>
                 </div>
                 
                 <p style={{ margin: '0 0 1.5rem', color: '#475569', fontSize: '0.95rem', lineHeight: 1.6, flex: 1 }}>

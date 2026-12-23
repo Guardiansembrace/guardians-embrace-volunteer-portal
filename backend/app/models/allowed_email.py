@@ -2,7 +2,9 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from beanie import Document, Indexed
+from beanie import Indexed
+
+from app.models.base import BaseDocument
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.email_identity import normalize_email
@@ -15,7 +17,7 @@ class InvitePortalStatus(str, Enum):
     ACCESS_RECORD = "access_record"
 
 
-class AllowedEmail(Document):
+class AllowedEmail(BaseDocument):
     """
     Collection of emails allowed to register/login.
     Used for the invitation system.

@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, TextareaHTMLAttributes, HTMLAttributes } from 'react';
+import { ChevronDown } from 'lucide-react';
 
 // Button Component
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -98,14 +99,18 @@ interface StatCardProps {
     value: string | number;
     label: string;
     icon?: ReactNode;
+    info?: ReactNode;
 }
 
-export function StatCard({ value, label, icon }: StatCardProps) {
+export function StatCard({ value, label, icon, info }: StatCardProps) {
     return (
         <div className="stat-card">
             {icon && <div style={{ marginBottom: '0.5rem', color: 'var(--color-primary-gold)' }}>{icon}</div>}
             <div className="stat-value">{value}</div>
-            <div className="stat-label">{label}</div>
+            <div className="stat-label">
+                {label}
+                {info && <InfoTooltip content={info} />}
+            </div>
         </div>
     );
 }
@@ -190,7 +195,7 @@ export function EmptyState({ icon, title, description, action }: EmptyStateProps
     );
 }
 
-interface GuidancePanelProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
+interface GuidancePanelProps extends Omit<HTMLAttributes<HTMLDetailsElement>, 'title'> {
     title: ReactNode;
     description?: ReactNode;
     items?: ReactNode[];
@@ -212,7 +217,6 @@ export function GuidancePanel({
         gold: {
             background: '#fffbeb',
             border: '#fde68a',
-            iconBackground: '#fef3c7',
             iconColor: '#b45309',
             text: '#78350f',
             muted: '#92400e',
@@ -220,7 +224,6 @@ export function GuidancePanel({
         slate: {
             background: '#f8fafc',
             border: '#cbd5e1',
-            iconBackground: '#ffffff',
             iconColor: '#475569',
             text: '#0f172a',
             muted: '#475569',
@@ -228,7 +231,6 @@ export function GuidancePanel({
         warning: {
             background: '#fef2f2',
             border: '#fecaca',
-            iconBackground: '#fee2e2',
             iconColor: '#b91c1c',
             text: '#7f1d1d',
             muted: '#991b1b',
@@ -238,57 +240,78 @@ export function GuidancePanel({
     const currentTone = toneStyles[tone];
 
     return (
-        <div
-            className={className}
+        <details
+            className={`guidance-panel ${className}`}
             style={{
                 background: currentTone.background,
                 border: `1px solid ${currentTone.border}`,
-                borderRadius: '16px',
-                padding: '1rem 1.25rem',
-                boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                borderRadius: '8px',
+                padding: '0.5rem 0.75rem',
                 ...style,
             }}
             {...props}
         >
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
-                {icon && (
-                    <div
-                        aria-hidden="true"
-                        style={{
-                            width: '2.25rem',
-                            height: '2.25rem',
-                            borderRadius: '12px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            background: currentTone.iconBackground,
-                            color: currentTone.iconColor,
-                            flexShrink: 0,
-                        }}
-                    >
-                        {icon}
-                    </div>
-                )}
-                <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: '0.95rem', fontWeight: 800, color: currentTone.text }}>
-                        {title}
-                    </div>
-                    {description && (
-                        <p style={{ margin: '0.35rem 0 0', fontSize: '0.9rem', lineHeight: 1.55, color: currentTone.muted }}>
-                            {description}
-                        </p>
-                    )}
-                    {items.length > 0 && (
-                        <ul className="hidden-mobile" style={{ margin: description ? '0.75rem 0 0 1.15rem' : '0.6rem 0 0 1.15rem', padding: 0, display: 'grid', gap: '0.4rem', color: currentTone.muted }}>
-                            {items.map((item, index) => (
-                                <li key={index} style={{ lineHeight: 1.5 }}>
-                                    {item}
-                                </li>
-                            ))}
-                        </ul>
-                    )}
+            <summary style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                fontSize: '0.85rem',
+                fontWeight: 600,
+                color: currentTone.text,
+                cursor: 'pointer',
+                listStyle: 'none'
+            }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    {icon && <span style={{ color: currentTone.iconColor, display: 'flex' }}>{icon}</span>}
+                    <span>{title}</span>
+                    <ChevronDown size={14} className="guidance-panel-chevron" aria-hidden="true" />
                 </div>
+            </summary>
+            
+            <div style={{ marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: `1px solid ${currentTone.border}` }}>
+                {description && (
+                    <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.8rem', lineHeight: 1.5, color: currentTone.muted }}>
+                        {description}
+                    </p>
+                )}
+                {items.length > 0 && (
+                    <ul style={{ margin: 0, paddingLeft: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.25rem', color: currentTone.muted, fontSize: '0.8rem' }}>
+                        {items.map((item, index) => (
+                            <li key={index} style={{ lineHeight: 1.4 }}>
+                                {item}
+                            </li>
+                        ))}
+                    </ul>
+                )}
             </div>
-        </div>
+            <style>{`
+                .guidance-panel summary::-webkit-details-marker { display: none; }
+                .guidance-panel[open] { padding-bottom: 0.75rem; }
+            `}</style>
+        </details>
+    );
+}
+
+export function InfoTooltip({ content }: { content: ReactNode }) {
+    return (
+        <span className="tooltip-container" aria-label={typeof content === 'string' ? content : undefined}>
+            <svg 
+                className="tooltip-icon"
+                xmlns="http://www.w3.org/2000/svg" 
+                width="14" 
+                height="14" 
+                viewBox="0 0 24 24" 
+                fill="none" 
+                stroke="currentColor" 
+                strokeWidth="2" 
+                strokeLinecap="round" 
+                strokeLinejoin="round"
+            >
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="16" x2="12" y2="12"></line>
+                <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+            <span className="tooltip-content" role="tooltip">{content}</span>
+        </span>
     );
 }

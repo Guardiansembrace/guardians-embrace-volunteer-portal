@@ -1,7 +1,11 @@
+import logging
 from typing import List
 
 from beanie import PydanticObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 from app.api.projects import _get_project_or_404
 from app.core.admin_access import AdminAccessScope, get_admin_access_context
@@ -20,6 +24,7 @@ from app.core.security import get_current_user, has_operations_access
 from app.core.time import utc_now
 from app.models.project import Project
 from app.models.project_work_item import (
+    ActivityEntry,
     ProjectWorkItem,
     ProjectWorkItemCreate,
     ProjectWorkItemResponse,
@@ -59,6 +64,10 @@ def _serialize_work_item(work_item: ProjectWorkItem) -> ProjectWorkItemResponse:
         assignee_name=assignee_names[0] if assignee_names else None,
         assignee_ids=assignee_ids,
         assignee_names=assignee_names,
+        checklist=list(getattr(work_item, "checklist", None) or []),
+        activity_log=list(getattr(work_item, "activity_log", None) or []),
+        watcher_ids=list(getattr(work_item, "watcher_ids", None) or []),
+        blocked_by_ids=list(getattr(work_item, "blocked_by_ids", None) or []),
         created_by_id=str(work_item.created_by_id),
         created_by_name=work_item.created_by_name,
         updated_by_id=str(work_item.updated_by_id),
@@ -154,6 +163,84 @@ def _apply_assignees(work_item: ProjectWorkItem, assignees: list[User]) -> None:
     work_item.assignee_name = assignees[0].name if assignees else None
 
 
+def _build_activity_entries(
+    work_item: ProjectWorkItem,
+    update_data: dict,
+    old_assignee_names: list[str],
+    new_assignee_names: list[str],
+    current_user: User,
+) -> list[ActivityEntry]:
+    entries = []
+    now = utc_now()
+
+    field_labels = {
+        "title": "title",
+        "description": "description",
+        "item_type": "type",
+        "due_date": "due date",
+    }
+
+    for field, new_val in update_data.items():
+        old_val = getattr(work_item, field, None)
+        if field == "status" and old_val != new_val:
+            entries.append(ActivityEntry(
+                user_id=str(current_user.id),
+                user_name=current_user.name,
+                action=f"Changed status from {old_val} to {new_val}",
+                created_at=now,
+            ))
+        elif field == "priority" and old_val != new_val:
+            entries.append(ActivityEntry(
+                user_id=str(current_user.id),
+                user_name=current_user.name,
+                action=f"Changed priority from {old_val} to {new_val}",
+                created_at=now,
+            ))
+        elif field == "due_date" and old_val != new_val:
+            if new_val:
+                entries.append(ActivityEntry(
+                    user_id=str(current_user.id),
+                    user_name=current_user.name,
+                    action=f"Set due date to {new_val.strftime('%b %d, %Y') if hasattr(new_val, 'strftime') else new_val}",
+                    created_at=now,
+                ))
+            else:
+                entries.append(ActivityEntry(
+                    user_id=str(current_user.id),
+                    user_name=current_user.name,
+                    action="Removed due date",
+                    created_at=now,
+                ))
+        elif field in field_labels and old_val != new_val:
+            entries.append(ActivityEntry(
+                user_id=str(current_user.id),
+                user_name=current_user.name,
+                action=f"Updated {field_labels[field]}",
+                created_at=now,
+            ))
+
+    old_set = set(old_assignee_names)
+    new_set = set(new_assignee_names)
+    added = new_set - old_set
+    removed = old_set - new_set
+    if added:
+        entries.append(ActivityEntry(
+            user_id=str(current_user.id),
+            user_name=current_user.name,
+            action=f"Assigned {', '.join(sorted(added))}",
+            created_at=now,
+        ))
+    if removed:
+        entries.append(ActivityEntry(
+            user_id=str(current_user.id),
+            user_name=current_user.name,
+            action=f"Unassigned {', '.join(sorted(removed))}",
+            created_at=now,
+        ))
+
+    return entries
+
+
 def _can_edit_work_item(
     project: Project,
     work_item: ProjectWorkItem,
@@ -243,12 +330,14 @@ async def create_project_work_item(
         raise HTTPException(status_code=403, detail="Project contribution access required")
 
     requested_assignee_ids = _requested_assignee_ids_for_create(work_item_in)
+    logger.info("Work item create: project=%s title=%r raw_assignee_ids=%s", project_id, work_item_in.title, requested_assignee_ids)
     if requested_assignee_ids and not can_assign_project_work(project, current_user, operations_override=has_project_management_access):
         raise HTTPException(status_code=403, detail="Project assignment access required")
     if not requested_assignee_ids and not can_manage_project_work(project, current_user, operations_override=has_project_management_access):
         requested_assignee_ids = [str(current_user.id)]
 
     assignees = await _resolve_assignees(project, requested_assignee_ids)
+    logger.info("Work item create: resolved %d assignee(s): %s", len(assignees), [str(a.id) for a in assignees])
     now = utc_now()
     work_item = ProjectWorkItem(
         project_id=project.id,
@@ -262,6 +351,8 @@ async def create_project_work_item(
         updated_by_id=current_user.id,
         updated_by_name=current_user.name,
         due_date=work_item_in.due_date,
+        checklist=list(work_item_in.checklist or []),
+        blocked_by_ids=list(work_item_in.blocked_by_ids or []),
         created_at=now,
         updated_at=now,
     )
@@ -269,12 +360,11 @@ async def create_project_work_item(
     await work_item.create()
 
     # Notify assignees (skip if they assigned themselves)
-    try:
-        from app.core.notifications import notify_work_item_assigned
-        import asyncio
-        for assignee in assignees:
-            if str(assignee.id) != str(current_user.id):
-                asyncio.create_task(notify_work_item_assigned(
+    from app.core.notifications import notify_work_item_assigned
+    for assignee in assignees:
+        if str(assignee.id) != str(current_user.id):
+            try:
+                await notify_work_item_assigned(
                     user_id=str(assignee.id),
                     user_name=assignee.name,
                     user_email=assignee.email,
@@ -283,10 +373,9 @@ async def create_project_work_item(
                     project_id=project_id,
                     assigned_by_name=current_user.name,
                     notif_pref=assignee.notif_project_activity,
-                ))
-    except Exception:
-        import logging
-        logging.getLogger(__name__).warning("Failed to queue work_item_assigned notification", exc_info=True)
+                )
+            except Exception:
+                logger.warning("Failed to send work_item_assigned notification to %s", assignee.id, exc_info=True)
 
     return _serialize_work_item(work_item)
 
@@ -334,6 +423,9 @@ async def update_project_work_item(
         ):
             raise HTTPException(status_code=403, detail="Work item edit access required")
 
+    old_assignee_names = list(getattr(work_item, "assignee_names", None) or [])
+    old_status = work_item.status
+
     newly_assigned_users: list = []
     if has_assignee_update:
         if requested_assignee_ids != current_assignee_ids:
@@ -350,8 +442,23 @@ async def update_project_work_item(
                 if str(a.id) not in current_assignee_ids and str(a.id) != str(current_user.id)
             ]
 
+    _LIST_FIELDS = {"assignee_ids", "assignee_names", "checklist", "activity_log", "watcher_ids", "blocked_by_ids"}
     for field_name, field_value in update_data.items():
+        if field_name in _LIST_FIELDS and field_value is None:
+            field_value = []
         setattr(work_item, field_name, field_value)
+
+    new_assignee_names = list(getattr(work_item, "assignee_names", None) or [])
+    new_entries = _build_activity_entries(
+        work_item,
+        {k: v for k, v in update_data.items() if k != "checklist"},
+        old_assignee_names,
+        new_assignee_names,
+        current_user,
+    )
+    if new_entries:
+        existing_log = list(getattr(work_item, "activity_log", None) or [])
+        work_item.activity_log = existing_log + new_entries
 
     work_item.updated_by_id = current_user.id
     work_item.updated_by_name = current_user.name
@@ -359,11 +466,10 @@ async def update_project_work_item(
     await work_item.save()
 
     if newly_assigned_users:
-        try:
-            from app.core.notifications import notify_work_item_assigned
-            import asyncio
-            for assignee in newly_assigned_users:
-                asyncio.create_task(notify_work_item_assigned(
+        from app.core.notifications import notify_work_item_assigned
+        for assignee in newly_assigned_users:
+            try:
+                await notify_work_item_assigned(
                     user_id=str(assignee.id),
                     user_name=assignee.name,
                     user_email=assignee.email,
@@ -372,10 +478,34 @@ async def update_project_work_item(
                     project_id=project_id,
                     assigned_by_name=current_user.name,
                     notif_pref=assignee.notif_project_activity,
-                ))
-        except Exception:
-            import logging
-            logging.getLogger(__name__).warning("Failed to queue work_item_assigned notification on update", exc_info=True)
+                )
+            except Exception:
+                logger.warning("Failed to send work_item_assigned notification to %s", assignee.id, exc_info=True)
+
+    # Notify watchers when status changes
+    status_changed = "status" in update_data and old_status != work_item.status
+    if status_changed:
+        watcher_ids = list(getattr(work_item, "watcher_ids", None) or [])
+        watchers_to_notify = [w for w in watcher_ids if w != str(current_user.id)]
+        if watchers_to_notify:
+            from app.core.notifications import notify_work_item_status_changed
+            for watcher_id in watchers_to_notify:
+                try:
+                    watcher = await User.get(PydanticObjectId(watcher_id))
+                    if watcher:
+                        await notify_work_item_status_changed(
+                            user_id=watcher_id,
+                            user_name=watcher.name,
+                            user_email=watcher.email,
+                            work_item_title=work_item.title,
+                            project_name=project.name,
+                            project_id=project_id,
+                            new_status=str(work_item.status),
+                            changed_by_name=current_user.name,
+                            notif_pref=watcher.notif_project_activity,
+                        )
+                except Exception:
+                    logger.warning("Failed to send watcher status notification to %s", watcher_id, exc_info=True)
 
     return _serialize_work_item(work_item)
 
@@ -405,3 +535,81 @@ async def delete_project_work_item(
 
     await work_item.delete()
     return None
+
+
+@router.post(
+    "/{project_id}/work-items/{work_item_id}/watch",
+    response_model=ProjectWorkItemResponse,
+)
+async def watch_work_item(
+    project_id: str,
+    work_item_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Add the current user as a watcher of this work item."""
+    await _get_project_with_access(project_id, current_user)
+    work_item = await _get_work_item_or_404(project_id, work_item_id)
+    user_id_str = str(current_user.id)
+    watcher_ids = list(getattr(work_item, "watcher_ids", None) or [])
+    if user_id_str not in watcher_ids:
+        watcher_ids.append(user_id_str)
+        work_item.watcher_ids = watcher_ids
+        await work_item.save()
+    return _serialize_work_item(work_item)
+
+
+@router.delete(
+    "/{project_id}/work-items/{work_item_id}/watch",
+    response_model=ProjectWorkItemResponse,
+)
+async def unwatch_work_item(
+    project_id: str,
+    work_item_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Remove the current user from watchers of this work item."""
+    await _get_project_with_access(project_id, current_user)
+    work_item = await _get_work_item_or_404(project_id, work_item_id)
+    user_id_str = str(current_user.id)
+    watcher_ids = list(getattr(work_item, "watcher_ids", None) or [])
+    if user_id_str in watcher_ids:
+        work_item.watcher_ids = [w for w in watcher_ids if w != user_id_str]
+        await work_item.save()
+    return _serialize_work_item(work_item)
+
+
+class MoveWorkItemRequest(BaseModel):
+    target_project_id: str
+
+
+@router.post(
+    "/{project_id}/work-items/{work_item_id}/move",
+    response_model=ProjectWorkItemResponse,
+    dependencies=[Depends(rate_limit_by_user("project_work_writes"))],
+)
+async def move_work_item(
+    project_id: str,
+    work_item_id: str,
+    body: MoveWorkItemRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Move a work item to a different project. Requires management access on both projects."""
+    project = await _get_project_with_access(project_id, current_user)
+    work_item = await _get_work_item_or_404(project_id, work_item_id)
+    has_project_management_access = await _has_project_management_access(current_user)
+
+    if not can_manage_project_work(project, current_user, operations_override=has_project_management_access):
+        raise HTTPException(status_code=403, detail="Project management access required")
+
+    target_project = await _get_project_or_404(body.target_project_id, fetch_links=True)
+    if not can_view_project(target_project, current_user):
+        raise HTTPException(status_code=403, detail="Target project access required")
+    if not can_manage_project_work(target_project, current_user, operations_override=has_project_management_access):
+        raise HTTPException(status_code=403, detail="Management access required on target project")
+
+    work_item.project_id = target_project.id
+    work_item.updated_by_id = current_user.id
+    work_item.updated_by_name = current_user.name
+    work_item.updated_at = utc_now()
+    await work_item.save()
+    return _serialize_work_item(work_item)

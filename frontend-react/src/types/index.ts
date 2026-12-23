@@ -198,7 +198,13 @@ export type NotificationType =
     | 'admin_comment'
     | 'join_request_reviewed'
     | 'join_request_received'
-    | 'project_activity';
+    | 'project_activity'
+    | 'member_added'
+    | 'member_removed'
+    | 'work_item_assigned'
+    | 'work_item_status_changed'
+    | 'role_changed'
+    | 'account_status_changed';
 
 export interface Notification {
     id: string;
@@ -221,6 +227,13 @@ export interface NotificationPreferences {
     notif_join_request_reviewed: boolean;
     notif_join_request_received: boolean;
     notif_project_activity: boolean;
+    notif_drawdown_request_received: boolean;
+    notif_drawdown_request_reviewed: boolean;
+    notif_contribution_declared: boolean;
+    notif_contribution_reviewed: boolean;
+    notif_rate_change_requested: boolean;
+    notif_rate_change_reviewed: boolean;
+    notif_second_opinion_responded: boolean;
 }
 
 // ============================================================================

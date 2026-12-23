@@ -125,10 +125,14 @@ def can_edit_project_work_item(
 
 def can_delete_project_work_item(
     project: Project,
-    _work_item: ProjectWorkItem,
+    work_item: ProjectWorkItem,
     user: User,
     *,
     operations_override: bool = False,
 ) -> bool:
-    """Only board managers can delete work items."""
-    return can_manage_project_work(project, user, operations_override=operations_override)
+    """Board managers can delete any work item; creators can delete their own."""
+    if can_manage_project_work(project, user, operations_override=operations_override):
+        return True
+
+    created_by_id = getattr(work_item, "created_by_id", None)
+    return is_project_team_member(project, user) and created_by_id is not None and str(created_by_id) == str(user.id)

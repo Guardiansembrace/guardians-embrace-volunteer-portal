@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { format, parseISO, differenceInDays, differenceInHours, isPast } from 'date-fns';
 import {
@@ -18,7 +18,8 @@ import { useAuth } from '../lib/useAuth';
 import { api } from '../lib/api';
 import type { SubmissionSummary, WeekInfo } from '../lib/api';
 import { Navbar, Footer } from '../components/Layout';
-import { Badge, Button, Card, CardHeader, CardTitle, EmptyState, GuidancePanel, LoadingSpinner, StatCard } from '../components/ui';
+import { Badge, Button, Card, CardHeader, CardTitle, EmptyState, LoadingSpinner, StatCard, GuidancePanel, InfoTooltip } from '../components/ui';
+import { parseServerTime } from '../lib/serverTime';
 
 interface AdminStats {
     week_id: string;
@@ -216,7 +217,9 @@ export default function DashboardPage() {
 
     // Accordion states - open by default on desktop, closed on mobile
     const [isTeamExpanded, setIsTeamExpanded] = useState(window.innerWidth >= 768);
-    const [isUpdatesExpanded, setIsUpdatesExpanded] = useState(window.innerWidth >= 768);
+    // A volunteer's own list is at most four rows, so it stays open on phones too;
+    // the longer team list still starts collapsed there.
+    const [isUpdatesExpanded, setIsUpdatesExpanded] = useState(true);
 
     useEffect(() => {
         if (!authLoading && !isAuthenticated) {
@@ -301,17 +304,6 @@ export default function DashboardPage() {
     const submittedThisWeekHref = buildAdminSubmissionsHref({ view: 'all', week: currentAdminWeek });
     const draftsOpenHref = buildAdminSubmissionsHref({ view: 'drafts', week: currentAdminWeek, status: 'draft' });
     const blockersReportedHref = buildAdminSubmissionsHref({ view: 'blockers', week: currentAdminWeek });
-    const dashboardGuidelines = canAccessAdminPortal
-        ? [
-            'Use the top action card for the current week, then move into the admin workspace only when you need to review or manage something.',
-            'If blockers are reported, open those first. They usually signal a volunteer is waiting on help or approval.',
-            'Submissions, users, settings, and projects are separated on purpose so each area stays focused and easier to scan.',
-        ]
-        : [
-            'Use the highlighted weekly action to start, continue, or review your current submission.',
-            'Open your submission history when you want past hours, statuses, or reviewer feedback.',
-            'Use Projects to find active work, request access, and join project boards that match how you want to help.',
-        ];
 
     return (
         <div className="page-wrapper">
@@ -342,7 +334,7 @@ export default function DashboardPage() {
                             <p className="dashboard-panel-copy hidden-mobile">{weekAction.description}</p>
 
                             {weekInfo && (
-                                <div className="dashboard-panel-meta hidden-mobile">
+                                <div className="dashboard-panel-meta">
                                     <div className="dashboard-panel-meta-item">
                                         <Clock3 size={16} />
                                         <span>{getDeadlineSummary(weekInfo)}</span>
@@ -380,14 +372,18 @@ export default function DashboardPage() {
                         description={canAccessAdminPortal
                             ? 'The dashboard is the fastest way to decide what needs attention right now.'
                             : 'This page is your launch point for weekly updates and project coordination.'}
-                        items={dashboardGuidelines}
-                        icon={<FileText size={18} />}
+                        items={[
+                            'Watch the pending week alert at the top to know when you need to submit hours.',
+                            'Your streak shows consecutive weeks submitted. Keep it up!',
+                            'Check your current projects below to open a board and review tasks.'
+                        ]}
+                        icon={<AlertCircle size={16} />}
                         tone="slate"
-                        style={{ marginBottom: '1.5rem' }}
+                        style={{ marginBottom: '0.5rem' }}
                     />
 
                     {canAccessAdminPortal && adminStats && (
-                        <Card className="dashboard-admin-card">
+                        <Card className="dashboard-admin-card" style={{ padding: '0.5rem' }}>
                             <CardHeader>
                                 <div className="dashboard-section-head">
                                     <CardTitle style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -404,6 +400,8 @@ export default function DashboardPage() {
                                     tone="default"
                                     href={submittedThisWeekHref}
                                     actionLabel="Open this week's queue"
+                                    info="Number of updates successfully submitted by the team"
+                                    icon={<FileText size={20} />}
                                 />
                                 <AdminMetric
                                     label="Drafts open"
@@ -411,6 +409,8 @@ export default function DashboardPage() {
                                     tone="warning"
                                     href={draftsOpenHref}
                                     actionLabel="Review open drafts"
+                                    info="Updates that volunteers have started but not yet submitted"
+                                    icon={<Edit3 size={20} />}
                                 />
                                 <AdminMetric
                                     label="Blockers reported"
@@ -418,6 +418,8 @@ export default function DashboardPage() {
                                     tone={adminStats.this_week.blockers_count > 0 ? 'danger' : 'default'}
                                     href={blockersReportedHref}
                                     actionLabel="View blocked updates"
+                                    info="Critical issues or blockers reported by volunteers this week"
+                                    icon={<Flame size={20} />}
                                 />
                             </div>
 
@@ -463,9 +465,9 @@ export default function DashboardPage() {
                     )}
 
                     {(!canAccessAdminPortal || !hasSubmissionAccess) && (
-                        <section className="dashboard-section">
-                            <div className="dashboard-section-head" style={{ marginBottom: '1rem' }}>
-                                <h2 className="dashboard-section-title">Your overview</h2>
+                        <section className="dashboard-section" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                            <div className="dashboard-section-head">
+                                <h2 className="dashboard-section-title" style={{ fontSize: '1.1rem', marginBottom: 0 }}>Your overview</h2>
                             </div>
 
                             <div className="dashboard-summary-grid">
@@ -473,16 +475,19 @@ export default function DashboardPage() {
                                     value={user?.total_submissions ?? 0}
                                     label="Total submissions"
                                     icon={<FileText size={24} />}
+                                    info="The total number of weekly updates you have submitted"
                                 />
                                 <StatCard
                                     value={(user?.total_hours ?? 0).toFixed(1)}
                                     label="Credited hours"
                                     icon={<Clock3 size={24} />}
+                                    info="Hours of completed work from your submitted updates. Drafts and in-progress hours are not counted yet."
                                 />
                                 <StatCard
                                     value={user?.submission_streak ?? 0}
                                     label="Current streak"
                                     icon={<Flame size={24} />}
+                                    info="Consecutive weeks you've submitted an update"
                                 />
                             </div>
                         </section>
@@ -520,36 +525,38 @@ export default function DashboardPage() {
                                             <caption className="sr-only">
                                                 Five recent volunteer submissions with status, hours, and whether they need attention.
                                             </caption>
-                                            <thead>
+                                            <thead style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                                                 <tr>
-                                                    <th scope="col">Volunteer</th>
-                                                    <th scope="col" className="hidden-mobile">Week</th>
-                                                    <th scope="col">Status</th>
-                                                    <th scope="col" className="hidden-mobile">Hours</th>
-                                                    <th scope="col" className="hidden-mobile">Needs attention</th>
+                                                    <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Volunteer</th>
+                                                    <th scope="col" className="hidden-mobile" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Week</th>
+                                                    <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Status</th>
+                                                    <th scope="col" className="hidden-mobile" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Hours</th>
+                                                    <th scope="col" className="hidden-mobile" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Needs attention</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
                                                 {recentTeamSubmissions.map((submission) => (
-                                                    <tr key={submission.id}>
-                                                        <td data-label="Volunteer"><strong>{submission.user_name}</strong></td>
-                                                        <td data-label="Week" className="hidden-mobile">{submission.week_id}</td>
-                                                        <td data-label="Status">
-                                                            <Badge variant={submission.status as 'draft' | 'submitted' | 'reviewed'}>
-                                                                {submission.status}
-                                                            </Badge>
+                                                    <tr key={submission.id} style={{ borderBottom: '1px solid #f1f5f9' }} className="hover:bg-slate-50">
+                                                        <td data-label="Volunteer" style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}><strong style={{ color: '#0f172a' }}>{submission.user_name}</strong></td>
+                                                        <td data-label="Week" className="hidden-mobile" style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem', color: '#475569' }}>{submission.week_id}</td>
+                                                        <td data-label="Status" style={{ padding: '0.25rem 0.5rem' }}>
+                                                            <div style={{ transform: 'scale(0.85)', transformOrigin: 'left center' }}>
+                                                                <Badge variant={submission.status as 'draft' | 'submitted' | 'reviewed'}>
+                                                                    {submission.status}
+                                                                </Badge>
+                                                            </div>
                                                         </td>
-                                                        <td data-label="Hours" className="hidden-mobile">{(submission.reported_hours ?? submission.total_hours).toFixed(1)}h</td>
-                                                        <td data-label="Needs attention" className="hidden-mobile">
+                                                        <td data-label="Hours" className="hidden-mobile" style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem', color: '#475569' }}>{(submission.reported_hours ?? submission.total_hours).toFixed(1)}h</td>
+                                                        <td data-label="Needs attention" className="hidden-mobile" style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}>
                                                             {submission.has_blockers ? (
                                                                 <Link
                                                                     to={buildAdminSubmissionsHref({ view: 'blockers', week: submission.week_id, q: submission.user_name })}
-                                                                    style={{ color: 'var(--color-error)', fontWeight: 600, textDecoration: 'none' }}
+                                                                    style={{ color: 'var(--color-error)', fontWeight: 600, textDecoration: 'none', padding: '0.15rem 0.35rem', background: 'var(--color-error-bg)', borderRadius: '4px' }}
                                                                 >
                                                                     Blockers
                                                                 </Link>
                                                             ) : (
-                                                                <span style={{ color: 'var(--color-text-muted)' }}>None</span>
+                                                                <span style={{ color: '#94a3b8' }}>None</span>
                                                             )}
                                                         </td>
                                                     </tr>
@@ -599,33 +606,35 @@ export default function DashboardPage() {
                                         <caption className="sr-only">
                                             Your most recent submissions with status, hours, submission date, and a link to open each entry.
                                         </caption>
-                                        <thead>
+                                        <thead style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
                                             <tr>
-                                                <th scope="col">Week</th>
-                                                <th scope="col">Status</th>
-                                                <th scope="col" className="hidden-mobile">Hours</th>
-                                                <th scope="col" className="hidden-mobile">Submitted</th>
-                                                <th scope="col">Action</th>
+                                                <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Week</th>
+                                                <th scope="col" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Status</th>
+                                                <th scope="col" className="hidden-mobile" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Hours</th>
+                                                <th scope="col" className="hidden-mobile" style={{ padding: '0.25rem 0.5rem', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Submitted</th>
+                                                <th scope="col" style={{ padding: '0.25rem 0.5rem', textAlign: 'right', color: '#64748b', fontWeight: 700, fontSize: '0.7rem', letterSpacing: '0.05em' }}>Action</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {recentSubmissions.map((submission) => (
-                                                <tr key={submission.id}>
-                                                    <td data-label="Week"><strong>{submission.week_id}</strong></td>
-                                                    <td data-label="Status">
-                                                        <Badge variant={submission.status as 'draft' | 'submitted' | 'reviewed'}>
-                                                            {submission.status}
-                                                        </Badge>
+                                                <tr key={submission.id} style={{ borderBottom: '1px solid #f1f5f9' }} className="hover:bg-slate-50">
+                                                    <td data-label="Week" style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem' }}><strong style={{ color: '#0f172a' }}>{submission.week_id}</strong></td>
+                                                    <td data-label="Status" style={{ padding: '0.25rem 0.5rem' }}>
+                                                        <div style={{ transform: 'scale(0.85)', transformOrigin: 'left center' }}>
+                                                            <Badge variant={submission.status as 'draft' | 'submitted' | 'reviewed'}>
+                                                                {submission.status}
+                                                            </Badge>
+                                                        </div>
                                                     </td>
-                                                    <td data-label="Hours" className="hidden-mobile">{(submission.reported_hours ?? submission.total_hours).toFixed(1)}h</td>
-                                                    <td data-label="Submitted" className="hidden-mobile">
+                                                    <td data-label="Hours" className="hidden-mobile" style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem', color: '#475569' }}>{(submission.reported_hours ?? submission.total_hours).toFixed(1)}h</td>
+                                                    <td data-label="Submitted" className="hidden-mobile" style={{ padding: '0.25rem 0.5rem', fontSize: '0.8rem', color: '#475569' }}>
                                                         {submission.submitted_at
-                                                            ? format(parseISO(submission.submitted_at), 'MMM d, yyyy')
+                                                            ? format(parseServerTime(submission.submitted_at), 'MMM d, yyyy')
                                                             : 'Not submitted'}
                                                     </td>
-                                                    <td data-label="Action">
+                                                    <td data-label="Action" style={{ padding: '0.25rem 0.5rem', textAlign: 'right' }}>
                                                         <Link to={`/submissions/${submission.id}`}>
-                                                            <Button variant="ghost" size="sm">Open</Button>
+                                                            <Button variant="ghost" size="sm" style={{ padding: '0.25rem 0.5rem', fontSize: '0.7rem' }}>Open</Button>
                                                         </Link>
                                                     </td>
                                                 </tr>
@@ -660,44 +669,41 @@ function AdminMetric({
     tone,
     href,
     actionLabel,
+    info,
+    icon,
 }: {
     label: string;
     value: number;
     tone: 'default' | 'warning' | 'danger';
     href?: string;
     actionLabel?: string;
+    info?: string;
+    icon?: ReactNode;
 }) {
-    const styleByTone = {
-        default: {
-            background: 'white',
-            valueColor: 'var(--color-text-primary)',
-        },
-        warning: {
-            background: 'var(--color-warning-bg)',
-            valueColor: '#b45309',
-        },
-        danger: {
-            background: 'var(--color-error-bg)',
-            valueColor: 'var(--color-error)',
-        },
-    };
-
-    const styles = styleByTone[tone];
+    const toneStyles = {
+        default: { chipBg: '#eef2ff', chipColor: '#4f46e5', valueColor: 'var(--color-text-primary)' },
+        warning: { chipBg: '#fef3e2', chipColor: '#b45309', valueColor: '#b45309' },
+        danger: { chipBg: '#fee2e2', chipColor: '#b42318', valueColor: '#b42318' },
+    }[tone];
 
     const content = (
-        <div
-            className="dashboard-admin-metric"
-            style={{
-                background: styles.background,
-                cursor: href ? 'pointer' : 'default',
-                transition: 'transform 0.2s ease, box-shadow 0.2s ease',
-            }}
-        >
-            <div className="dashboard-admin-value" style={{ color: styles.valueColor }}>{value}</div>
-            <div className="dashboard-admin-label">{label}</div>
-            {href && (
-                <div style={{ marginTop: '0.65rem', fontSize: '0.78rem', fontWeight: 700, color: styles.valueColor, opacity: 0.85 }}>
-                    {actionLabel ?? 'Open queue'}
+        <div className="dashboard-admin-metric" data-clickable={href ? 'true' : undefined}>
+            {icon && (
+                <div className="dashboard-admin-metric-icon" style={{ background: toneStyles.chipBg, color: toneStyles.chipColor }}>
+                    {icon}
+                </div>
+            )}
+            <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="dashboard-admin-value" style={{ color: toneStyles.valueColor }}>{value}</div>
+                <div className="dashboard-admin-label">
+                    {label}
+                    {info && <InfoTooltip content={info} />}
+                </div>
+            </div>
+            {href && actionLabel && (
+                <div className="dashboard-admin-cta">
+                    {actionLabel}
+                    <ArrowRight size={13} />
                 </div>
             )}
         </div>

@@ -4,16 +4,17 @@ import { useAuth } from '../lib/useAuth';
 import { api } from '../lib/api';
 import type { SubmissionSummary } from '../lib/api';
 import { Navbar, Footer } from '../components/Layout';
-import { Card, CardHeader, CardTitle, Button, Badge, GuidancePanel, LoadingSpinner, EmptyState } from '../components/ui';
+import { Card, CardHeader, CardTitle, Button, Badge, GuidancePanel, LoadingSpinner, EmptyState, InfoTooltip } from '../components/ui';
 import { FileText, Plus, Calendar, AlertTriangle, Eye, Trash2 } from 'lucide-react';
-import { format, parseISO } from 'date-fns';
+import { format } from 'date-fns';
+import { parseServerTime } from '../lib/serverTime';
 
 const DELETE_WINDOW_DAYS = 7;
 
 function isDeletable(sub: SubmissionSummary): boolean {
     if (sub.status === 'reviewed') return false;
     if (sub.status === 'submitted' && sub.submitted_at) {
-        const age = (Date.now() - new Date(sub.submitted_at).getTime()) / (1000 * 60 * 60 * 24);
+        const age = (Date.now() - parseServerTime(sub.submitted_at).getTime()) / (1000 * 60 * 60 * 24);
         if (age > DELETE_WINDOW_DAYS) return false;
     }
     return true;
@@ -81,8 +82,8 @@ export default function SubmissionsPage() {
                 <div className="container">
                     <div className="flex-between" style={{ marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
                         <div>
-                            <h1 style={{ fontSize: '2rem', fontWeight: 800, margin: '0 0 0.5rem 0', color: 'var(--color-text-primary)' }}>My Submissions</h1>
-                            <p style={{ color: 'var(--color-text-muted)', margin: 0 }}>Review your reported hours and status.</p>
+                            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0 0 0.25rem 0', color: 'var(--color-text-primary)' }}>My Submissions</h1>
+                            <p style={{ color: 'var(--color-text-muted)', margin: 0, fontSize: '0.9rem' }}>Review your reported hours and status.</p>
                         </div>
                         <Link to="/submissions/new" style={{ textDecoration: 'none' }}>
                             <Button variant="primary">
@@ -93,8 +94,8 @@ export default function SubmissionsPage() {
                     </div>
 
                     <GuidancePanel
-                        title="How Submission History Works"
-                        description="Use this page to track totals quickly, then open any week for the full details or start a missed week."
+                        title="Help & Guidelines"
+                        description="Submission tracking instructions:"
                         items={[
                             'Draft means you saved progress but have not sent the update for review yet.',
                             'Submitted means the weekly update is ready for a reviewer to look at.',
@@ -102,22 +103,22 @@ export default function SubmissionsPage() {
                             'Use New or Missed Week when you need to backfill a recent week you did not submit on time.',
                             'Hours shown here are the reported hours saved on each submission. Open a submission to compare reported and credited hours.',
                         ]}
-                        icon={<FileText size={18} />}
+                        icon={<FileText size={16} />}
                         tone="slate"
                         style={{ marginBottom: '1.5rem' }}
                     />
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
                         <div className="card" style={{ padding: '1.25rem' }}>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Total Submissions</div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem', display: 'flex', alignItems: 'center' }}>Total Submissions <InfoTooltip content="All your updates, including drafts" /></div>
                             <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-text-primary)', lineHeight: 1 }}>{submissions.length}</div>
                         </div>
                         <div className="card" style={{ padding: '1.25rem' }}>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Reported Hours</div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem', display: 'flex', alignItems: 'center' }}>Reported Hours <InfoTooltip content="Total hours you've logged" /></div>
                             <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-text-primary)', lineHeight: 1 }}>{totalHours.toFixed(1)}<span style={{ fontSize: '1rem', color: 'var(--color-text-secondary)' }}>h</span></div>
                         </div>
                         <div className="card" style={{ padding: '1.25rem' }}>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Submitted</div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem', display: 'flex', alignItems: 'center' }}>Submitted <InfoTooltip content="Updates sent for review" /></div>
                             <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-text-primary)', lineHeight: 1 }}>{submissions.filter(s => s.status !== 'draft').length}</div>
                         </div>
                     </div>
@@ -158,7 +159,7 @@ export default function SubmissionsPage() {
                                                         </span>
                                                     ) : <span style={{ color: 'var(--color-text-muted)' }}>—</span>}
                                                 </td>
-                                                <td className="hidden-mobile" style={{ color: 'var(--color-text-secondary)' }}>{sub.submitted_at ? format(parseISO(sub.submitted_at), 'MMM d, yyyy') : '—'}</td>
+                                                <td className="hidden-mobile" style={{ color: 'var(--color-text-secondary)' }}>{sub.submitted_at ? format(parseServerTime(sub.submitted_at), 'MMM d, yyyy') : '—'}</td>
                                                 <td style={{ textAlign: 'right' }}>
                                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
                                                         <Link to={`/submissions/${sub.id}`}>
@@ -198,3 +199,4 @@ export default function SubmissionsPage() {
         </div>
     );
 }
+

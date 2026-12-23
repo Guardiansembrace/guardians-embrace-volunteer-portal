@@ -3,6 +3,8 @@ Admin Settings API endpoints.
 Provides dynamic forms, categories, and tags.
 """
 
+import math
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from app.core.admin_access import AdminAccessScope, require_admin_scopes
 from app.core.rate_limit import rate_limit_by_user
@@ -48,7 +50,15 @@ async def update_settings(
     if not settings:
         settings = AdminSettings()
     
+    rate = update_data.assumed_annual_return_percent
+    if not math.isfinite(rate) or not 0 <= rate <= 100:
+        raise HTTPException(
+            status_code=422,
+            detail="The assumed annual return must be between 0 and 100 percent.",
+        )
+
     # Update properties
+    settings.assumed_annual_return_percent = rate
     settings.tags = update_data.tags
     settings.active_projects = update_data.active_projects
     settings.form_sections = update_data.form_sections
